@@ -46,7 +46,7 @@ STD = {
     'gitter': {
         # hebel: Ausschnitt um den roten Hebel; zone: Futtertisch vor dem Gitter (x1,y1,x2,y2);
         # linie: y der Gitterunterkante, Tier zaehlt, wenn seine Box unten tiefer reicht
-        'kuehe':   {'name': 'Kühe',   'hebel': [0.656, 0.408, 0.720, 0.668], 'zone': [0.08, 0.0, 0.707, 1.0], 'linie': 0.645},
+        'kuehe':   {'name': 'Kühe',   'rot_min': 40, 'hebel': [0.656, 0.408, 0.720, 0.668], 'zone': [0.08, 0.0, 0.707, 1.0], 'linie': 0.645},
         'kaelber': {'name': 'Kälber', 'hebel': [0.945, 0.453, 1.000, 0.566], 'zone': [0.707, 0.0, 1.00, 1.0], 'linie': 0.645},
     },
 }
@@ -171,11 +171,11 @@ def farbig(crop):
     return float(np.abs(a[..., 0] - a[..., 1]).mean() + np.abs(a[..., 2] - a[..., 1]).mean()) > 4
 
 
-def rot_merkmal(crop):
+def rot_merkmal(crop, t=22):
     """Lage des roten Hebelgriffs im Ausschnitt: (x, y, Winkel) relativ, oder None wenn kein Rot sichtbar"""
     a = np.asarray(crop.convert('RGB'), dtype=np.int16)
     r, g, b = a[..., 0], a[..., 1], a[..., 2]
-    m = (r > 60) & (r - g > 22) & (r - b > 0) & (b >= g - 5)  # roter/pinker Griff, braunes Fell (b < g) nicht
+    m = (r > 60) & (r - g > t) & (r - b > 0) & (b >= g - 5)  # roter/pinker Griff, braunes Fell (b < g) nicht
     if m.sum() < 15:
         return None
     ys, xs = np.nonzero(m)
@@ -227,12 +227,13 @@ def gitter_status(im, gid, g):
     if not refs['zu'] or not refs['offen']:
         return None, {'fehlt': 'Referenz ' + ('Tag' if tag else 'Nacht')}
     if tag:
-        m = rot_merkmal(crop)
+        t = g.get('rot_min', 22)  # Kuehe: kraeftig roter Griff (braunes Holz/Fell bei Licht ausschliessen), Kaelber: blasser Griff
+        m = rot_merkmal(crop, t)
         if m is None:
             return None, {'rot': 0.0}  # Griff verdeckt
         d = {}
         for z, rs in refs.items():
-            mm = [rot_merkmal(r) for r in rs]
+            mm = [rot_merkmal(r, t) for r in rs]
             mm = [x for x in mm if x]
             d[z] = min(merkmal_abstand(m, x) for x in mm) if mm else 9.0
         if min(d.values()) > 0.35 or abs(d['zu'] - d['offen']) < 0.05:
