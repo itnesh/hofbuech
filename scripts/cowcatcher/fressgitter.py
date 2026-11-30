@@ -559,6 +559,10 @@ def training_speichern(im, felder, boxen, c, s, fs_url, fs_wert, tid):
 def anfrage(CFG, basis, log, sitzung, fs_url, fs_wert, push):
     """Hofpuls-Button 'Bild aufnehmen': fgauftrag/aktuell mit status 'offen' -> Bild + Erkennung -> fgtraining"""
     s = sitzung()
+    try:
+        lernen(CFG, log, s, fs_url, fs_wert)
+    except Exception as e:
+        log.warning('Fressgitter-Lernen: %s', e)
     r = s.get(fs_url('fgauftrag/aktuell'), timeout=20)
     if r.status_code == 404:
         return
@@ -575,3 +579,47 @@ def anfrage(CFG, basis, log, sitzung, fs_url, fs_wert, push):
         neu = {'status': 'fehler', 'fehler': str(e)[:200]}
     neu['erledigt'] = int(time.time() * 1000)
     s.patch(fs_url('fgauftrag/aktuell'), json={'fields': {k: fs_wert(v) for k, v in {**{k: list(v.values())[0] for k, v in f.items() if k not in neu}, **neu}.items()}}, timeout=20).raise_for_status()
+
+
+_gelernt_zuletzt = 0
+REF_MAX = 6  # je Gitter/Zustand/Tag-Nacht hoechstens so viele Referenzen aus Beurteilungen
+
+
+def lernen(CFG, log, s, fs_url, fs_wert, alle_s=600):
+    """Selbst lernen: in Hofpuls beurteilte Bilder (fgtraining, geprueft) werden zur Referenz, wenn die
+    Erkennung falsch oder unsicher war. Laeuft alle 10 Min., ohne Claude."""
+    global _gelernt_zuletzt
+    if time.time() - _gelernt_zuletzt < alle_s:
+        return
+    _gelernt_zuletzt = time.time()
+    c = cfg(CFG)
+    r = s.get(fs_url('fgtraining'), params={'pageSize': 300}, timeout=30)
+    r.raise_for_status()
+    for d in r.json().get('documents', []):
+        f = {k: list(v.values())[0] for k, v in d.get('fields', {}).items()}
+        if f.get('geprueft') is not True or f.get('gelernt') is True:
+            continue
+        tid = d['name'].rsplit('/', 1)[-1]
+        bild = os.path.join(TRAIN, tid + '.jpg')
+        neu = []
+        if os.path.exists(bild):
+            im = Image.open(bild).convert('RGB')
+            for gid, g in c['gitter'].items():
+                lab, mod = f.get(f'label_{gid}_zu'), f.get(f'modell_{gid}_zu')
+                if lab is None or lab == mod:
+                    continue  # richtig erkannt -> keine neue Referenz noetig
+                crop = hebel_ausschnitt(im, g['hebel'])
+                art = 'tag' if farbig(crop) else 'nacht'
+                z = 'zu' if lab else 'offen'
+                os.makedirs(REF, exist_ok=True)
+                crop.save(os.path.join(REF, f'{gid}_{z}_{tid[3:]}-{art}.png'))
+                neu.append(f'{gid} {z} ({art})')
+                # aelteste gelernte Referenzen dieser Art aufraeumen
+                gl = sorted(glob.glob(os.path.join(REF, f'{gid}_{z}_????????-??????-{art}.png')))
+                for alt in gl[:-REF_MAX]:
+                    os.makedirs(REF + '_alt', exist_ok=True)
+                    os.replace(alt, os.path.join(REF + '_alt', os.path.basename(alt)))
+        s.patch(fs_url('fgtraining/' + tid), params={'updateMask.fieldPaths': ['gelernt', 'gelernt_ref']},
+                json={'fields': {'gelernt': fs_wert(True), 'gelernt_ref': fs_wert(', '.join(neu) or 'keine (richtig erkannt)')}},
+                timeout=20).raise_for_status()
+        log.info('Fressgitter gelernt aus %s: %s', tid, ', '.join(neu) or 'Erkennung war richtig')

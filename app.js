@@ -1,5 +1,5 @@
 // hofbuech - Hof-App (PWA). Daten lokal oder in Firestore (hoefe/{schluessel}/...).
-const VERSION = '1.34.1';
+const VERSION = '1.34.2';
 const DSK = () => window.matchMedia('(min-width:1100px)').matches; // Browser-Layout (Laptop/Monitor), Smartphone unverändert
 
 /* ---------- Helfer ---------- */
@@ -419,11 +419,11 @@ function anaFgTraining() {
   const zr = k => { const l = ok.filter(x => x['modell_' + k + '_zu'] !== null && x['modell_' + k + '_zu'] !== undefined); return [l.filter(x => x['modell_' + k + '_zu'] === x['label_' + k + '_zu']).length, l.length]; };
   const [zk, nk] = zr('kuehe'), [zc, nc] = zr('kaelber');
   const st = x => x === true ? 'zu' : x === false ? 'offen' : '?';
-  const row = x => `<button type="button" class="row" data-act="fglabel" data-id="${x.id}"><i class="bar ${x.geprueft === true ? 'green' : x.geprueft ? '' : 'blue'}"></i><div class="main"><span class="t1"><span class="hd">${esc((x.zeit || '').replace('T', ' ').slice(0, 16))}</span> <span class="ex">${x.tag === false ? 'Nacht' : 'Tag'}</span></span><span class="t2">${x.geprueft === true ? `Kühe ${st(x.label_kuehe_zu)} · Kälber ${st(x.label_kaelber_zu)}` : x.geprueft ? 'unbrauchbar' : `Erkannt: Kühe ${st(x.modell_kuehe_zu)} · Kälber ${st(x.modell_kaelber_zu)}`}</span></div><small class="rt">${x.geprueft === true ? 'geprüft' : x.geprueft ? '' : 'offen'}</small></button>`;
+  const row = x => `<button type="button" class="row" data-act="fglabel" data-id="${x.id}"><i class="bar ${x.geprueft === true ? 'green' : x.geprueft ? '' : 'blue'}"></i><div class="main"><span class="t1"><span class="hd">${esc((x.zeit || '').replace('T', ' ').slice(0, 16))}</span> <span class="ex">${x.tag === false ? 'Nacht' : 'Tag'}</span></span><span class="t2">${x.geprueft === true ? `Kühe ${st(x.label_kuehe_zu)} · Kälber ${st(x.label_kaelber_zu)}` : x.geprueft ? 'unbrauchbar' : `Erkannt: Kühe ${st(x.modell_kuehe_zu)} · Kälber ${st(x.modell_kaelber_zu)}`}</span></div><small class="rt">${x.geprueft === true ? (x.gelernt ? (String(x.gelernt_ref || '').startsWith('keine') ? 'geprüft' : 'gelernt') : 'geprüft') : x.geprueft ? '' : 'offen'}</small></button>`;
   return `<div class="stats"><div class="stats-row"><span class="stats-h">Bilder</span><span class="stat"><b>${alle.length}</b><span>total</span></span><span class="stat ${offen.length ? 'low' : ''}"><b>${offen.length}</b><span>offen</span></span><span class="stat"><b>${ok.length}</b><span>geprüft</span></span></div>
   <div class="stats-row"><span class="stats-h">Erkennung richtig</span><span class="stat"><b>${q(zk + zc, nk + nc)}</b><span>Gitterstatus</span></span><span></span><span></span></div></div>
   <div class="toolbar"><button class="btn pri" data-act="fganfrage">Bild jetzt aufnehmen</button>${offen.length ? `<button class="btn" data-act="fglabel" data-id="${offen[0].id}">Offene prüfen (${offen.length})</button>` : ''}</div>
-  <p class="small muted" style="margin:4px 4px 10px">Auf Knopfdruck ein Bild von Kamera 3. Vorausgefüllt ist die erkannte Gitterstellung.</p>
+  <p class="small muted" style="margin:4px 4px 10px">Auf Knopfdruck ein Bild von Kamera 3. Vorausgefüllt ist die erkannte Gitterstellung. War sie falsch, lernt der CowCatcher-Laptop das Bild innert 10 Min. automatisch als Referenz.</p>
   <div class="list">${alle.map(row).join('') || '<div class="empty">Noch keine Bilder - „Bild jetzt aufnehmen“ drücken.</div>'}</div>`;
 }
 function fgLabel(id) {
