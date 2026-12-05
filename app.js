@@ -2150,9 +2150,11 @@ function ausbBewertung(off = 0) {
   const nowH = new Date(), hNow = !H.time ? -1 : off === 0 ? H.time.findIndex(t => new Date(t) > nowH) - 1 : H.time.indexOf(t0 + 'T23:00');
   const b = ausbBew(D, H, t0, hNow); return b ? { ...b, stand: w.t } : null;
 }
-// Mist: Frost und Schnee sind kein Verbot (gesetzlich nur für flüssige Dünger), sondern vor Ort prüfen
-const AUSB_MIST_PRUEFEN = ['frost', 'schnee'];
-const ausbS = (x, typ) => typ === 'mist' && AUSB_MIST_PRUEFEN.includes(x.id) && x.s === 'nein' ? 'pruefen' : x.s;
+// Mist auf bewachsenem Grünland ohne Hang-/Muldenlage (gilt für alle Wiesen der Bannhalde, Folie 19 ALN ZH):
+// gefrorener Boden = ok, Schnee und fehlendes Düngefenster = vor Ort prüfen (Tauwetter/Mistwasser), Regen und Nässe bleiben Verbot
+const AUSB_MIST_JA = ['frost'], AUSB_MIST_PRUEFEN = ['schnee', 'temp'];
+const ausbS = (x, typ) => typ !== 'mist' ? x.s : AUSB_MIST_JA.includes(x.id) ? 'ja' : AUSB_MIST_PRUEFEN.includes(x.id) && x.s === 'nein' ? 'pruefen' : x.s;
+const AUSB_MIST_HINWEIS = 'Mist auf Grünland möglich: bewachsener Boden, kein Hang und keine Mulde, kein Abfluss bei späterem Tauwetter (Mistwasser), Vorsicht bei Drainagen und Schächten, nicht in Grundwasser- oder Naturschutzzonen oder nahe an Gewässern, bodenschonend fahren (Breitreifen).';
 function ausbBew(D, H, t0, hNow) {
   const iT = D.time.indexOf(t0); if (iT < 0) return null;
   const last24 = k => H[k] && hNow >= 0 ? H[k].slice(Math.max(0, hNow - 23), hNow + 1).filter(v => v !== null) : [];
@@ -2250,7 +2252,7 @@ function ausbSnapHtml(f) {
   const E = ausbEff(f);
   return `<div data-ausbsnap="${f.id}"><div class="sec-t" style="margin-top:16px">Tagesbetrachtung ${fmt(a.tag)} · ${esc(f.was || 'Gülle')} ${ausbPill(E.s)}</div>
   <p class="small muted" style="margin:0 4px 6px">Faktor antippen zum Prüfen, Bestätigen oder Kommentieren.${E.s !== E.modell ? ` Modell ursprünglich: ${AUSB_L[E.modell]}.` : ''}</p>
-  <div class="accs">${E.K.map(x => ausbFaktorHtml(f, x)).join('')}</div>
+  <div class="accs">${E.K.map(x => ausbFaktorHtml(f, x)).join('')}</div>${E.typ === 'mist' ? `<p class="small muted" style="margin:6px 4px">${AUSB_MIST_HINWEIS}</p>` : ''}
   <p class="small muted" style="margin:6px 4px">${esc(a.quelle)}${a.rueckwirkend ? ', rückwirkend berechnet (Wetter um 12 Uhr, Niederschlag inkl. der 3 Folgetage)' : ', Stand beim Erfassen'} · gespeichert ${esc(new Date(a.erstellt).toLocaleString('de-CH'))}. Modellwerte, ersetzt nicht die Kontrolle vor Ort.</p></div>`;
 }
 // Tageswerte je Kriterium (für Diagramme, auch in der gespeicherten Tagesbetrachtung)
@@ -2344,6 +2346,7 @@ function anaAusbringen() {
   return `<div class="stats"><div class="stats-row two"><span class="stats-h">Heute</span><span class="stat ausb ${AUSB_C[b.guelle]}"><b>${AUSB_L[b.guelle]}</b><span>Gülle</span></span><span class="stat ausb ${AUSB_C[b.mist]}"><b>${AUSB_L[b.mist]}</b><span>Mist</span></span></div></div>
   <div class="sec-t">Kriterien heute <span class="small muted" style="text-transform:none;letter-spacing:0;font-weight:400">· antippen für Verlauf</span></div>
   ${ausbKritListe(b)}
+  <p class="small muted" style="margin:8px 4px">${AUSB_MIST_HINWEIS}</p>
   <div class="sec-t">Prognose 7 Tage <span class="small muted" style="text-transform:none;letter-spacing:0;font-weight:400">· antippen für Kriterien</span></div>
   <div class="list">${[1, 2, 3, 4, 5, 6, 7].map(o => ausbBewertung(o)).filter(Boolean).map(p => `<button type="button" class="row" data-act="ausbtag" data-tag="${p.tag}"><div class="main"><span class="t">${WT[pd(p.tag).getDay()]} ${fmt(p.tag)}</span></div><span class="r">Gülle ${pill(p.guelle)}<br>Mist ${pill(p.mist)}</span></button>`).join('')}</div>
   <p class="small muted" style="margin:8px 4px">Grundlage: Checkliste "Ausbringen von Gülle und Mist im Winter", ALN Kanton Zürich / Strickhof. Wetterdaten Open-Meteo, Stand ${String(z.getHours()).padStart(2, '0')}:${String(z.getMinutes()).padStart(2, '0')} Uhr.</p>`;
