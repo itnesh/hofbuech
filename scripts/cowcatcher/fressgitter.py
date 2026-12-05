@@ -26,7 +26,7 @@ STD = {
     'aktiv': True,
     'kamera': 'cam3',
     'rtsp': '',                  # leer = automatisch aus CowCatcher config.json
-    'intervall_s': 300,
+    'intervall_s': 900,          # regulaer alle 15 Min.; Ampel in Hofpuls antippen = sofort
     'alarm_h': 2.0,              # Push, wenn Gitter so lange zu
     'alarm_wdh_min': 30,         # danach wiederholen
     'modell': os.path.join(HIER, 'modelle', 'yolo11s.onnx'),
@@ -459,8 +459,11 @@ def debug_bild(im, c, boxen, zuord, pfad):
     d.save(pfad, quality=85)
 
 
-def lauf(CFG, basis, log, sitzung, fs_url, fs_wert, push, test=False, training_id=None):
+def lauf(CFG, basis, log, sitzung, fs_url, fs_wert, push, test=False, training_id=None, sofort=False):
     c = cfg(CFG)
+    # waechter.py ruft alle 5 Min. auf; regulaer nur alle intervall_s pruefen (Anfrage aus Hofpuls/Test immer)
+    if not (test or sofort or training_id) and time.time() - stand_laden().get('letzter_lauf', 0) < c['intervall_s'] - 30:
+        return None
     url = rtsp_url(c, basis)
     im = standbild(url)
     jetzt = time.time()
@@ -511,6 +514,7 @@ def lauf(CFG, basis, log, sitzung, fs_url, fs_wert, push, test=False, training_i
         debug_bild(im, c, boxen, zuord, p)
         log.info('FRESSGITTER-TEST %s | %s | Bild: %s', maskiert(url), ' | '.join(info), p)
         return felder
+    st['letzter_lauf'] = jetzt
     stand_speichern(st)
     if CFG.get('dryrun'):
         log.info('DRYRUN Fressgitter %s', ' | '.join(info)); return felder
@@ -557,12 +561,8 @@ def training_speichern(im, felder, boxen, c, s, fs_url, fs_wert, tid):
 
 
 def anfrage(CFG, basis, log, sitzung, fs_url, fs_wert, push):
-    """Hofpuls-Button 'Bild aufnehmen': fgauftrag/aktuell mit status 'offen' -> Bild + Erkennung -> fgtraining"""
+    """Hofpuls: Ampel antippen -> fgauftrag/aktuell mit status 'offen' -> sofort pruefen und sensoren/fressgitter aktualisieren"""
     s = sitzung()
-    try:
-        lernen(CFG, log, s, fs_url, fs_wert)
-    except Exception as e:
-        log.warning('Fressgitter-Lernen: %s', e)
     r = s.get(fs_url('fgauftrag/aktuell'), timeout=20)
     if r.status_code == 404:
         return
@@ -570,10 +570,10 @@ def anfrage(CFG, basis, log, sitzung, fs_url, fs_wert, push):
     f = r.json().get('fields', {})
     if f.get('status', {}).get('stringValue') != 'offen':
         return
-    tid = 'fg_' + datetime.datetime.now().strftime('%Y%m%d-%H%M%S')
     try:
-        lauf(CFG, basis, log, sitzung, fs_url, fs_wert, push, training_id=tid)
-        neu = {'status': 'erledigt', 'id': tid}
+        lauf(CFG, basis, log, sitzung, fs_url, fs_wert, push, sofort=True)
+        neu = {'status': 'erledigt'}
+        log.info('Fressgitter auf Anfrage aus Hofpuls aktualisiert')
     except Exception as e:
         log.warning('Fressgitter-Anfrage fehlgeschlagen: %s', e)
         neu = {'status': 'fehler', 'fehler': str(e)[:200]}

@@ -63,8 +63,8 @@ const DEF = {
 };
 
 /* ---------- Datenhaltung ---------- */
-const COLLS = ['tiere', 'ereignisse', 'behandlungen', 'auslauf', 'feld', 'parzellen', 'labiola', 'aufgaben', 'lprotokoll', 'meldungen', 'notizen', 'sensoren', 'fgtraining'];
-const S = { loaded: {}, dokumente: [], tiere: [], ereignisse: [], behandlungen: [], auslauf: [], feld: [], parzellen: [], labiola: [], aufgaben: [], lprotokoll: [], meldungen: [], notizen: [], sensoren: [], fgtraining: [], set: { ...DEF } };
+const COLLS = ['tiere', 'ereignisse', 'behandlungen', 'auslauf', 'feld', 'parzellen', 'labiola', 'aufgaben', 'lprotokoll', 'meldungen', 'notizen', 'sensoren'];
+const S = { loaded: {}, dokumente: [], tiere: [], ereignisse: [], behandlungen: [], auslauf: [], feld: [], parzellen: [], labiola: [], aufgaben: [], lprotokoll: [], meldungen: [], notizen: [], sensoren: [], set: { ...DEF } };
 let W = null; // writer
 let mode = 'local';
 const HOF = window.HB_HOF || 'bannhalde';
@@ -386,7 +386,7 @@ function wqKpi() {
   const c = k => { const v = x && x.last ? x.last[k] : null, f = WQ.F[k]; return `<a class="stat ${al.includes(k) ? 'low' : ''} ${SENS.laedt ? 'laedt' : ''}" href="#/journale/wasserqualitaet"><b>${SENS.laedt && !x ? '<i class="ld"></i>' : v === null || v === undefined ? '-' : nf(v)}${al.includes(k) ? '<i class="fx" title="starke Veränderung">!</i>' : ''}</b><span>${f.kurz} ${f.unit}</span></a>`; };
   return `<div class="stats-row"><span class="stats-h">Wasser&shy;qualität</span>${c('tu')}${c('do')}${c('ec')}</div>`;
 }
-// Fressgitter Kamera 3 (CowCatcher-Laptop schreibt sensoren/fressgitter alle 5 Min.)
+// Fressgitter Kamera 3 (CowCatcher-Laptop schreibt sensoren/fressgitter alle 15 Min. und auf Anfrage)
 const FG = [['kuehe', 'Kühe'], ['kaelber', 'Kälber']];
 const fgDoc = () => S.sensoren.find(s => s.id === 'fressgitter');
 const fgAlt = x => !x || Date.now() - (x.aktualisiert || 0) > 20 * 60000;
@@ -395,7 +395,7 @@ const fgLang = (x, g) => x && x.alarm !== false && x[g + '_zu'] === true && Date
 function fgKpi() {
   const x = fgDoc(); if (!x) return '';
   const alt = fgAlt(x);
-  const c = (g, l) => { const zu = x[g + '_zu'], lang = fgLang(x, g), cls = alt || zu == null ? '' : zu ? 'zu' : 'offen'; return `<button type="button" class="stat ${lang ? 'low' : ''}" data-act="fgbild"><b class="fgb"><i class="fg-dot ${cls}" title="${cls || 'unbekannt'}"></i>${lang ? '<i class="fx" title="lange zu">!</i>' : ''}</b><span>${l} · ${alt ? 'keine Daten' : zu === true ? 'zu ' + fgDauer(x[g + '_seit']) : zu === false ? 'offen' : '?'}</span></button>`; };
+  const c = (g, l) => { const zu = x[g + '_zu'], lang = fgLang(x, g), cls = alt || zu == null ? '' : zu ? 'zu' : 'offen'; return `<button type="button" class="stat ${lang ? 'low' : ''} ${FGA ? 'laedt' : ''}" data-act="fgaktual" title="antippen = jetzt prüfen"><b class="fgb">${FGA ? '<i class="ld"></i>' : `<i class="fg-dot ${cls}" title="${cls || 'unbekannt'}"></i>`}${lang ? '<i class="fx" title="lange zu">!</i>' : ''}</b><span>${l} · ${FGA ? 'wird geprüft …' : alt ? 'keine Daten' : zu === true ? 'zu ' + fgDauer(x[g + '_seit']) : zu === false ? 'offen' : '?'}</span></button>`; };
   return `<div class="stats-row"><span class="stats-h">Fress&shy;gitter</span>${FG.map(([g, l]) => c(g, l)).join('')}<span></span></div>`;
 }
 function fgBand() {
@@ -407,71 +407,22 @@ function fgSheet() {
   const x = fgDoc(); if (!x) return;
   const z = (x.zeit || '').replace('T', ' ').slice(0, 16);
   const zl = ([g, n]) => { const zu = x[g + '_zu']; return `<div class="row one"><i class="bar ${fgLang(x, g) ? 'red' : zu ? 'blue' : 'green'}"></i><div class="main"><span class="t1"><span class="hd">${n}: ${zu === true ? 'Gitter zu' : zu === false ? 'Gitter offen' : 'Status unbekannt'}</span></span></div><small class="rt">${zu === true ? fgDauer(x[g + '_seit']) : ''}</small></div>`; };
-  openSheet('Fressgitter', `${x.bild ? `<img class="nbild" src="${x.bild}" alt="">` : ''}<p class="small muted">${esc(x.kamera || 'Kamera 3')} · Stand ${esc(z)}${fgAlt(x) ? ' · veraltet, CowCatcher-Laptop prüfen' : ''}</p><div class="list">${FG.map(zl).join('')}</div><button class="btn block" data-act="fganfrage" style="margin-top:12px">Bild jetzt aufnehmen und beurteilen</button><p class="small muted" style="margin:10px 4px">Aktualisierung alle 5 Min. ${x.alarm === false ? 'Alarm (Push) zurzeit ausgeschaltet.' : `Push, wenn ein Gitter länger als ${nf(x.alarm_h || 2)} h zu ist, danach alle 30 Min.`}</p>`, { onlyClose: true });
+  openSheet('Fressgitter', `${x.bild ? `<img class="nbild" src="${x.bild}" alt="">` : ''}<p class="small muted">${esc(x.kamera || 'Kamera 3')} · Stand ${esc(z)}${fgAlt(x) ? ' · veraltet, CowCatcher-Laptop prüfen' : ''}</p><div class="list">${FG.map(zl).join('')}</div><button class="btn block" data-act="fgaktual" data-zu="1" style="margin-top:12px">Jetzt prüfen</button><p class="small muted" style="margin:10px 4px">Aktualisierung alle 15 Min., Ampel antippen = sofort prüfen. ${x.alarm === false ? 'Alarm (Push) zurzeit ausgeschaltet.' : `Push, wenn ein Gitter länger als ${nf(x.alarm_h || 2)} h zu ist, danach alle 30 Min.`}</p>`, { onlyClose: true });
 }
-// Fressgitter-Training: stuendliches Bild, Matthias erfasst Kuehe/Kaelber am Fressen + Gitterstatus (Abgleich mit Modell)
-const FGHEBEL = [[[0.656, 0.408, 0.720, 0.668], 'Kühe'], [[0.945, 0.453, 1.0, 0.566], 'Kälber']];
-const fgOffen = () => S.fgtraining.filter(x => !x.geprueft).sort((a, b) => a.id < b.id ? 1 : -1);
-function anaFgTraining() {
-  const alle = [...S.fgtraining].sort((a, b) => a.id < b.id ? 1 : -1), ok = alle.filter(x => x.geprueft === true), offen = fgOffen();
-  const q = (f, n) => n ? Math.round(100 * f / n) + '%' : '-';
-  const tr = k => ok.filter(x => x['modell_' + k] === x['label_' + k]).length;
-  const zr = k => { const l = ok.filter(x => x['modell_' + k + '_zu'] !== null && x['modell_' + k + '_zu'] !== undefined); return [l.filter(x => x['modell_' + k + '_zu'] === x['label_' + k + '_zu']).length, l.length]; };
-  const [zk, nk] = zr('kuehe'), [zc, nc] = zr('kaelber');
-  const st = x => x === true ? 'zu' : x === false ? 'offen' : '?';
-  const row = x => `<button type="button" class="row" data-act="fglabel" data-id="${x.id}"><i class="bar ${x.geprueft === true ? 'green' : x.geprueft ? '' : 'blue'}"></i><div class="main"><span class="t1"><span class="hd">${esc((x.zeit || '').replace('T', ' ').slice(0, 16))}</span> <span class="ex">${x.tag === false ? 'Nacht' : 'Tag'}</span></span><span class="t2">${x.geprueft === true ? `Kühe ${st(x.label_kuehe_zu)} · Kälber ${st(x.label_kaelber_zu)}` : x.geprueft ? 'unbrauchbar' : `Erkannt: Kühe ${st(x.modell_kuehe_zu)} · Kälber ${st(x.modell_kaelber_zu)}`}</span></div><small class="rt">${x.geprueft === true ? (x.gelernt ? (String(x.gelernt_ref || '').startsWith('keine') ? 'geprüft' : 'gelernt') : 'geprüft') : x.geprueft ? '' : 'offen'}</small></button>`;
-  return `<div class="stats"><div class="stats-row"><span class="stats-h">Bilder</span><span class="stat"><b>${alle.length}</b><span>total</span></span><span class="stat ${offen.length ? 'low' : ''}"><b>${offen.length}</b><span>offen</span></span><span class="stat"><b>${ok.length}</b><span>geprüft</span></span></div>
-  <div class="stats-row"><span class="stats-h">Erkennung richtig</span><span class="stat"><b>${q(zk + zc, nk + nc)}</b><span>Gitterstatus</span></span><span></span><span></span></div></div>
-  <div class="toolbar"><button class="btn pri" data-act="fganfrage">Bild jetzt aufnehmen</button>${offen.length ? `<button class="btn" data-act="fglabel" data-id="${offen[0].id}">Offene prüfen (${offen.length})</button>` : ''}</div>
-  <p class="small muted" style="margin:4px 4px 10px">Auf Knopfdruck ein Bild von Kamera 3. Vorausgefüllt ist die erkannte Gitterstellung. War sie falsch, lernt der CowCatcher-Laptop das Bild innert 10 Min. automatisch als Referenz.</p>
-  <div class="list">${alle.map(row).join('') || '<div class="empty">Noch keine Bilder - „Bild jetzt aufnehmen“ drücken.</div>'}</div>`;
-}
-function fgLabel(id) {
-  const x = S.fgtraining.find(y => y.id === id); if (!x) return;
-  const g = x.geprueft === true, v = k => g ? x['label_' + k] : x['modell_' + k];
-  const zu = (k, l) => { const w = v(k + '_zu'); return `<div class="fld"><span>Fressgitter ${l}</span><div class="seg" role="radiogroup">${[['1', 'Zu'], ['0', 'Offen']].map(([o, t]) => `<label><input type="radio" name="${k}_zu" value="${o}" ${(w === true && o === '1') || (w === false && o === '0') ? 'checked' : ''}>${t}</label>`).join('')}</div></div>`; };
-  const sh = openSheet('Fressgitter ' + (x.zeit || '').replace('T', ' ').slice(5, 16), `<div class="fgzoomw"><div id="fgimg" class="nbild" style="aspect-ratio:16/9;background:#E8E6E0;display:flex;align-items:center;justify-content:center"><span class="small muted">Bild lädt …</span></div></div>
-    <p class="small muted" style="margin:6px 4px 0">Bild antippen = vergrössern, dann seitlich verschieben</p>
-    <div class="fgheb" id="fgheb"></div>
-    ${x.tag === false ? '<p class="small muted" style="margin:8px 4px">Nachtbild</p>' : ''}
-    ${zu('kuehe', 'Kühe')}${zu('kaelber', 'Kälber')}
-    <button type="button" class="btn block" data-fgweg style="margin-top:14px">Bild unbrauchbar</button>`, {
-    saveLabel: 'Sichern', onSave: () => {
-      const f = n => sh.querySelector(`[name="${n}"]`), r = n => { const c = sh.querySelector(`[name="${n}"]:checked`); return c ? c.value === '1' : null; };
-      if (r('kuehe_zu') === null || r('kaelber_zu') === null) { toast('Bitte Gitterstatus Kühe und Kälber wählen'); return; }
-      fgSichern(x, { label_kuehe_zu: r('kuehe_zu'), label_kaelber_zu: r('kaelber_zu'), geprueft: true });
-    }
-  });
-  sh.querySelector('[data-fgweg]').onclick = () => fgSichern(x, { geprueft: 'unbrauchbar' });
-  W.get('fgbilder', id).then(d => {
-    const e = $('#fgimg'); if (!e) return;
-    if (!d || !d.bild) { e.innerHTML = '<span class="small muted">Bild nicht verfügbar</span>'; return; }
-    e.outerHTML = `<img id="fgimg" class="nbild" src="${d.bild}" alt="">`;
-    const img = $('#fgimg'), w = img.closest('.fgzoomw'); img.onclick = () => w.classList.toggle('on');
-    const hb = $('#fgheb'), zeig = (src, l) => `<figure><img src="${src}" alt=""><figcaption>Hebel ${l}</figcaption></figure>`;
-    if (d.hebel_kuehe) { hb.innerHTML = zeig(d.hebel_kuehe, 'Kühe') + zeig(d.hebel_kaelber, 'Kälber'); return; }
-    // aeltere Bilder ohne Ausschnitt: aus dem Bild schneiden (Lage wie fressgitter.py, mit Rand)
-    img.decode().then(() => { hb.innerHTML = FGHEBEL.map(([b, l]) => { const W0 = img.naturalWidth, H0 = img.naturalHeight, m = 0.025, x0 = Math.max(0, b[0] - m) * W0, y0 = Math.max(0, b[1] - m) * H0, x1 = Math.min(1, b[2] + m) * W0, y1 = Math.min(1, b[3] + m) * H0, cv = document.createElement('canvas'); cv.width = (x1 - x0) * 3; cv.height = (y1 - y0) * 3; cv.getContext('2d').drawImage(img, x0, y0, x1 - x0, y1 - y0, 0, 0, cv.width, cv.height); return zeig(cv.toDataURL('image/jpeg', .9), l); }).join(''); }).catch(() => {});
-  }).catch(err => { const e = $('#fgimg'); if (e) e.innerHTML = `<span class="small muted">Bild nicht ladbar: ${esc(err.message)}</span>`; });
-}
-// Bild auf Anfrage: Hofpuls schreibt fgauftrag/aktuell, der CowCatcher-Laptop nimmt innert ~10-30 s auf (fgtraining)
-let FGW = null;
-function fgAnfrage() {
-  put('fgauftrag', { id: 'aktuell', status: 'offen', angefragt: Date.now() });
-  FGW = { seit: Date.now(), ids: new Set(S.fgtraining.map(x => x.id)) };
-  openSheet('Fressgitter jetzt', '<div class="nbild" style="aspect-ratio:16/9;background:#E8E6E0;display:flex;align-items:center;justify-content:center"><span class="small muted">Bild wird aufgenommen und ausgewertet …<br>dauert ca. 10 bis 40 Sekunden</span></div>', { onlyClose: true });
-  setTimeout(() => { if (FGW && Date.now() - FGW.seit >= 90000) { FGW = null; closeSheet(); toast('Keine Antwort vom CowCatcher-Laptop'); } }, 91000);
+// Ampel antippen: Hofpuls schreibt fgauftrag/aktuell, der CowCatcher-Laptop prueft sofort (ca. 10-40 s) und aktualisiert sensoren/fressgitter
+let FGA = null;
+function fgAktualisieren() {
+  if (FGA) return;
+  const x = fgDoc();
+  FGA = { seit: Date.now(), alt: x ? x.aktualisiert || 0 : 0 };
+  put('fgauftrag', { id: 'aktuell', status: 'offen', angefragt: FGA.seit });
+  schedule();
+  setTimeout(() => { if (FGA && Date.now() - FGA.seit >= 90000) { FGA = null; schedule(); toast('Keine Antwort vom CowCatcher-Laptop'); } }, 91000);
 }
 function fgWarteCheck() {
-  if (!FGW) return;
-  if (!sheetOpen) { FGW = null; return; }
-  const n = S.fgtraining.find(x => !FGW.ids.has(x.id));
-  if (n) { FGW = null; closeSheet(true); fgLabel(n.id); }
-}
-function fgSichern(x, l) {
-  put('fgtraining', { ...x, ...l, geprueftAm: Date.now() });
-  const n = fgOffen().find(y => y.id !== x.id);
-  if (n) fgLabel(n.id); else { closeSheet(); toast('Alle Bilder geprüft'); }
+  if (!FGA) return;
+  const x = fgDoc();
+  if (x && (x.aktualisiert || 0) > FGA.alt) { FGA = null; toast('Fressgitter aktualisiert'); }
 }
 function wqBand() {
   const x = S.sensoren.find(s => s.id === 'wasserqualitaet');
@@ -785,7 +736,7 @@ function jahre(listen) { const s = new Set([String(new Date().getFullYear())]); 
 function jahrSel() { return `<select class="sel" data-act="jahr" aria-label="Jahr">${jahre([S.behandlungen, S.auslauf, S.feld]).map(j => `<option ${j === UI.jahr ? 'selected' : ''}>${j}</option>`).join('')}</select>`; }
 
 function vJournale() {
-  const SECT = { lager: 'Lager', auslauf: 'Auslaufjournal', behandlung: 'Behandlungsjournal', feld: 'Wiesenjournal', zucht: 'Zucht', traenkefass: 'Tränkefass', wasserstand: 'Wasserstand', wasserqualitaet: 'Wasserqualität', ausbringen: 'Gülle / Mist ausbringen', wetter: 'Agrometeo', kamera: 'CowCatcher', fgtraining: 'Fressgitter-Training' };
+  const SECT = { lager: 'Lager', auslauf: 'Auslaufjournal', behandlung: 'Behandlungsjournal', feld: 'Wiesenjournal', zucht: 'Zucht', traenkefass: 'Tränkefass', wasserstand: 'Wasserstand', wasserqualitaet: 'Wasserqualität', ausbringen: 'Gülle / Mist ausbringen', wetter: 'Agrometeo', kamera: 'CowCatcher' };
   if (!SECT[UI.jTab]) return anaKacheln();
   const tabs = `<div class="anah"><a class="back" href="#/journale/">‹ Übersicht</a><b>${SECT[UI.jTab]}</b></div>`;
   if (UI.jTab === 'auslauf') return tabs + vAuslauf();
@@ -797,7 +748,6 @@ function vJournale() {
   if (UI.jTab === 'wetter') return tabs + anaWetter();
   if (UI.jTab === 'ausbringen') return tabs + anaAusbringen();
   if (UI.jTab === 'kamera') return tabs + anaKamera();
-  if (UI.jTab === 'fgtraining') return tabs + anaFgTraining();
   const list = S.behandlungen.filter(b => (b.datum || '').startsWith(UI.jahr)).sort((a, b) => a.datum < b.datum ? 1 : -1);
   const offen = S.behandlungen.filter(b => b.freiAb && b.freiAb > today());
   return `${tabs}
@@ -975,7 +925,6 @@ function anaKacheln() {
     ${kb('wetter', 'Agrometeo', 'Niederschlag, Temperatur', I('<path d="M7 18a4 4 0 0 1-.5-8 6 6 0 0 1 11.5 1.5A3.5 3.5 0 0 1 17.5 18z"/>'), 'g2')}
     ${kb('lager', 'Lager', 'Heu, Silage, Stroh', IC.verbrauch, 'g3')}
     ${kb('kamera', 'CowCatcher', `${offen} offen · Brunst je Tier`, I('<path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/>'), 'g5')}
-    ${kb('fgtraining', 'Fressgitter-Training', `${S.fgtraining.filter(x => !x.geprueft).length} offen · stündliche Bilder`, I('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 5v14M11 5v14M15 5v14"/>'), 'g5')}
     ${kb('ausbringen', 'Gülle / Mist ausbringen', 'Darf ich heute?', IC.duengung || IC.ernte, 'g4')}
   </div>`;
 }
@@ -2522,8 +2471,7 @@ document.addEventListener('click', e => {
   else if (a === 'kaltag') { e.preventDefault(); UI.kalTag = UI.kalTag === el.dataset.v ? '' : el.dataset.v; render(); }
   else if (a === 'notizkat') { UI.notizKat = el.dataset.v; render(); }
   else if (a === 'fgbild') fgSheet();
-  else if (a === 'fglabel') fgLabel(el.dataset.id);
-  else if (a === 'fganfrage') fgAnfrage();
+  else if (a === 'fgaktual') { if (el.dataset.zu) closeSheet(); fgAktualisieren(); }
   else if (a === 'meldung') { const m = S.meldungen.find(x => x.id === el.dataset.id); MELDNAV = el.dataset.nav === 'offen' ? S.meldungen.filter(x => !x.status).sort((p, q) => p.zeit < q.zeit ? 1 : -1).map(x => x.id) : null; if (m) meldungSheet(m); }
   else if (a === 'meldtier') { const m = S.meldungen.find(x => x.id === el.dataset.id), t = tierById(el.dataset.t); if (m && t) { meldZuordnen(m, t); toast('Brunst erfasst: ' + (t.name || t.ohrmarke || '')); meldWeiter(m); } }
   else if (a === 'meldverwerfen') { const m = S.meldungen.find(x => x.id === el.dataset.id); if (m) { put('meldungen', { ...m, status: 'verworfen' }); meldWeiter(m); } }
