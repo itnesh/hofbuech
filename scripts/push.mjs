@@ -3,6 +3,8 @@ import admin from 'firebase-admin';
 
 const HOF = process.env.HB_HOF || 'bannhalde';
 const TEST = process.env.TEST === 'true';
+// Das Repo ist öffentlich, also auch die Logs der GitHub-Jobs: Hofdaten nur lokal mit DETAIL_LOG=1 ausgeben, nie im Workflow setzen.
+const detail = process.env.DETAIL_LOG === '1' ? console.log : () => { };
 admin.initializeApp({ credential: admin.credential.cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT)) });
 const db = admin.firestore();
 
@@ -56,7 +58,7 @@ if (!alpIst) hit(`${y}-${set.alpVon}`, [7, 0], 'Alpauffahrt (geplant)');
 hit(`${y}-${set.alpBis}`, [7, 0], 'Alpabfahrt (geplant)');
 
 if (TEST && !msgs.length) msgs.push('Test: Push funktioniert.');
-console.log(today, msgs);
+console.log(today, 'Termine', msgs.length, 'Geräte', geraete.length); detail(msgs);
 if (!msgs.length || !geraete.length) process.exit(0);
 
 const title = msgs.length === 1 ? 'hofbuech' : `hofbuech: ${msgs.length} Termine`;
@@ -64,9 +66,9 @@ const body = msgs.join('\n');
 for (const g of geraete) {
   try {
     await admin.messaging().send({ token: g.token, data: { title, body, url: './#/kalender', tag: 'tag-' + today }, webpush: { headers: { Urgency: 'high', TTL: '43200' } } });
-    console.log('gesendet an', g.id);
+    console.log('gesendet'); detail(g.id);
   } catch (e) {
-    console.log('Fehler', g.id, e.code);
+    console.log('Fehler', e.code); detail(g.id);
     if (['messaging/registration-token-not-registered', 'messaging/invalid-argument'].includes(e.code)) await db.doc(`hoefe/${HOF}/geraete/${g.id}`).delete();
   }
 }

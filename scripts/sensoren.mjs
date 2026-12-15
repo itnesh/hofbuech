@@ -3,6 +3,8 @@
 import admin from 'firebase-admin';
 
 const HOF = process.env.HB_HOF || 'bannhalde';
+// Das Repo ist öffentlich, also auch die Logs der GitHub-Jobs: Hofdaten nur lokal mit DETAIL_LOG=1 ausgeben, nie im Workflow setzen.
+const detail = process.env.DETAIL_LOG === '1' ? console.log : () => { };
 admin.initializeApp({ credential: admin.credential.cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT)) });
 const db = admin.firestore();
 const base = db.collection('hoefe').doc(HOF);
@@ -13,7 +15,7 @@ async function push(title, body, url = './#/kalender') {
   const g = (await base.collection('geraete').get()).docs.map(d => ({ id: d.id, ...d.data() }));
   for (const x of g) {
     try { await admin.messaging().send({ token: x.token, data: { title, body, url, tag: 'sensor-' + title }, webpush: { headers: { Urgency: 'high', TTL: '21600' } } }); }
-    catch (e) { console.log('Push-Fehler', x.id, e.code); }
+    catch (e) { console.log('Push-Fehler', e.code); detail(x.id); }
   }
 }
 
@@ -29,7 +31,7 @@ async function batterie(deviceId) {
       const j = await r.json(); const a = Array.isArray(j) ? j : (j.data || []);
       const d = a[0] && (a[0].data || a[0]); if (!d) continue;
       const k = Object.keys(d).find(k => /batt/i.test(k) && typeof d[k] === 'number');
-      if (k) { console.log('Batterie', topic, k, d[k]); return d[k]; }
+      if (k) { detail('Batterie', topic, k, d[k]); return d[k]; }
     } catch (e) { }
   }
   return null;
@@ -40,7 +42,7 @@ async function akenza(id, deviceId, name, leer, voll) {
   for (let seite = 0; seite < 12; seite++) {
     const qs = `topic=measurement&limit=2000&startDate=${encodeURIComponent(new Date(von).toISOString())}&endDate=${encodeURIComponent(new Date(ende).toISOString())}`;
     const r = await fetch(`https://api.akenza.io/v3/devices/${deviceId}/query?${qs}`, { headers: { 'x-api-key': set.akenzaKey, accept: 'application/json' } });
-    if (!r.ok) { console.log(name, 'HTTP', r.status, (await r.text()).slice(0, 300)); if (!arr.length) return; break; }
+    if (!r.ok) { console.log(name, 'HTTP', r.status); detail((await r.text()).slice(0, 300)); if (!arr.length) return; break; }
     j = await r.json();
     const a = Array.isArray(j) ? j : (j.data || j.items || j.results || []);
     if (!a.length) break;
@@ -52,12 +54,12 @@ async function akenza(id, deviceId, name, leer, voll) {
   const seen = new Set(); arr = arr.filter(x => { const k = x.timestamp || x.time || x.createdAt; if (seen.has(k)) return false; seen.add(k); return true; });
   const rows = arr.map(x => ({ t: Date.parse(x.timestamp || x.time || x.createdAt), d: x.data || x }))
     .filter(x => x.t && x.d && typeof x.d === 'object').sort((a, b) => a.t - b.t);
-  if (!rows.length) { console.log(name, 'keine Daten', JSON.stringify(j).slice(0, 300)); return; }
+  if (!rows.length) { console.log(name, 'keine Daten'); detail(JSON.stringify(j).slice(0, 300)); return; }
   const keys = Object.keys(rows[rows.length - 1].d).filter(k => typeof rows[rows.length - 1].d[k] === 'number');
   const kW = set['sensKey_' + id] || pickKey(keys, /fill|level|percent|prozent|füll/i, /batt/i) || pickKey(keys, /.*/, /batt|temp|rssi|snr|signal/i);
   const kB = pickKey(keys, /batt/i);
-  console.log(name, 'Felder', keys.join(','), '-> Wert', kW, 'Batterie', kB);
-  console.log(name, 'Zeitraum', new Date(rows[0].t).toISOString(), 'bis', new Date(rows[rows.length - 1].t).toISOString(), 'letzte Werte', rows.slice(-3).map(x => x.d[kW]).join(', '));
+  detail(name, 'Felder', keys.join(','), '-> Wert', kW, 'Batterie', kB);
+  detail(name, 'Zeitraum', new Date(rows[0].t).toISOString(), 'bis', new Date(rows[rows.length - 1].t).toISOString(), 'letzte Werte', rows.slice(-3).map(x => x.d[kW]).join(', '));
   const pts = rows.filter(x => typeof x.d[kW] === 'number' && echoOk(x.d)).map(x => [x.t, Math.round(x.d[kW] * 10) / 10]);
   const echoFehler = rows.length - pts.length; if (echoFehler) console.log(name, 'Fehlecho ignoriert (SRC/SRSSI)', echoFehler);
   const last = rows[rows.length - 1];
@@ -66,7 +68,7 @@ async function akenza(id, deviceId, name, leer, voll) {
   for (const p of pts.filter(p => p[0] >= now - 30 * 864e5)) if (p[0] - lastT >= 3 * 3600e3) { serie30.push(p); lastT = p[0]; }
   const ref = base.collection('sensoren').doc(id);
   const prev = (await ref.get()).data() || {};
-  console.log(name, 'Vorher in Firestore: quelle', prev.quelle || 'job', 'aktualisiert', prev.aktualisiert ? new Date(prev.aktualisiert).toISOString() : '-', 'letzter Messwert', prev.last ? new Date(prev.last.zeit).toISOString() : '-');
+  detail(name, 'Vorher in Firestore: quelle', prev.quelle || 'job', 'aktualisiert', prev.aktualisiert ? new Date(prev.aktualisiert).toISOString() : '-', 'letzter Messwert', prev.last ? new Date(prev.last.zeit).toISOString() : '-');
   const wert = typeof last.d[kW] === 'number' ? last.d[kW] : null;
   const L = parseFloat(leer), V = parseFloat(voll);
   const ok = isFinite(L) && isFinite(V) && L !== V;
@@ -88,7 +90,7 @@ async function akenza(id, deviceId, name, leer, voll) {
   let fehlerPush = prev.fehlerPush || null;
   if (fehlerSeit && now - fehlerSeit > 6 * 3600e3 && fehlerPush !== fehlerSeit) { await push(`${name}: Sensor liefert Fehlmessungen`, `Seit ${new Date(fehlerSeit).toLocaleString('de-CH', { timeZone: 'Europe/Zurich' })} keine gültige Messung (SRC ${fehlerInfo.src}, SRSSI ${fehlerInfo.srssi}). Sensor prüfen.`, './#/journale/' + id); fehlerPush = fehlerSeit; }
   if (!fehlerSeit) fehlerPush = null;
-  console.log(name, 'Fehlmessungen seit', fehlerSeit ? new Date(fehlerSeit).toISOString() : '-', JSON.stringify(fehlerInfo));
+  detail(name, 'Fehlmessungen seit', fehlerSeit ? new Date(fehlerSeit).toISOString() : '-', JSON.stringify(fehlerInfo));
   let alarm = prev.alarm ?? 100;
   if (prozent !== null) {
     const stufe = Math.ceil(prozent / 10) * 10; // 28 -> 30
@@ -96,7 +98,7 @@ async function akenza(id, deviceId, name, leer, voll) {
     if (stufe > alarm) alarm = stufe; // wieder gefüllt -> Alarmstufe zurücksetzen
   }
   await ref.set({ id, name, typ: 'fuellstand', einheit: prozent === null ? 'cm' : '%', keyWert: kW, keyBatterie: kB || null, last: { zeit: lastOk ? lastOk[0] : last.t, wert: lastOk ? lastOk[1] : wert, prozent, batterie: bat ?? null }, serie48: filt(serie48).map(conv), serie30: filt(serie30).map(conv), serie365: hist, alarm, fehlerSeit, fehlerInfo, fehlerPush, aktualisiert: now, quelle: 'job' });
-  console.log(name, 'ok', wert, 'Punkte', pts.length, 'Tage', hist.length);
+  console.log(name, 'ok, Punkte', pts.length, 'Tage', hist.length); detail(name, 'Wert', wert);
 }
 
 // ---------- Agrometeo / vitimeteo ----------
@@ -123,8 +125,8 @@ async function vitimeteo(sensor, fn) {
   if (!r.ok) { console.log('vitimeteo', sensor, 'HTTP', r.status); return null; }
   const j = await r.json();
   const rows = reihen(j);
-  console.log('vitimeteo', sensor, fn, 'Zeilen', rows.length, rows.slice(-2));
-  if (!rows.length) console.log('Antwort', JSON.stringify(j).slice(0, 500));
+  console.log('vitimeteo', sensor, fn, 'Zeilen', rows.length); detail(rows.slice(-2));
+  if (!rows.length) detail('Antwort', JSON.stringify(j).slice(0, 500));
   return rows;
 }
 // Ausreisser: unplausible Werte und starke Abweichungen vom Monats-Median (über alle Jahre) entfernen
@@ -136,7 +138,7 @@ function bereinigen(rows, art) {
   for (const [ym, v] of rows) {
     const m = ym.slice(5, 7), a = byM[m] || [], md = med(a), mad = med(a.map(x => Math.abs(x - md)));
     const ok = v >= lo && v <= hi && Math.abs(v - md) <= Math.max(floor, 5 * mad);
-    if (!ok) console.log('Ausreisser entfernt', art, ym, v, 'Median', md); else out.push([ym, v]);
+    if (!ok) detail('Ausreisser entfernt', art, ym, v, 'Median', md); else out.push([ym, v]);
   }
   return out;
 }
@@ -157,7 +159,7 @@ async function agrometeo() {
   if (prev.aktualisiert && now - prev.aktualisiert < 20 * 3600e3 && !process.env.FORCE) return console.log('agrometeo: aktuell');
   const regen = await vitimeteo(6, 'sum');
   const temp = await vitimeteo(set.agroTempSensor || 1, 'avg');
-  for (const [n, r] of [['regen', regen], ['temp', temp]]) if (r) console.log(n, 'Mai:', r.filter(x => x[0].endsWith('-05')).map(x => x[0].slice(0, 4) + '=' + Math.round(x[1] * 10) / 10).join(' '));
+  for (const [n, r] of [['regen', regen], ['temp', temp]]) if (r) detail(n, 'Mai:', r.filter(x => x[0].endsWith('-05')).map(x => x[0].slice(0, 4) + '=' + Math.round(x[1] * 10) / 10).join(' '));
   const R = regen && regen.length ? jahresreihen(bereinigen(regen, 'regen')) : null, T = temp && temp.length ? jahresreihen(bereinigen(temp, 'temp')) : null;
   await ref.set({ id: 'agrometeo', typ: 'agrometeo', station: set.agroStation || '177', jahr: new Date().getFullYear(), seit: (R || T || {}).seit || 2004, regen: R, temp: T, aktualisiert: now });
 }
@@ -179,11 +181,11 @@ async function wasserqualitaet() {
   const rows = await WQ.laden(fetch, set.akenzaKey, dev, 366);
   const pts = WQ.punkte(rows);
   if (!pts.length) return console.log('Wasserqualität: keine Daten', rows.length);
-  console.log('WQ Rohdaten 48h (Zeit|Trübung|O2|EC|Temp|BatV):\n' + pts.filter(p => p.t >= now - 48 * 3600e3).map(p => [new Date(p.t).toLocaleString('de-CH', { timeZone: 'Europe/Zurich' }), p.tu, p.do, p.ec, p.te, p.bat].join(' | ')).join('\n'));
+  detail('WQ Rohdaten 48h (Zeit|Trübung|O2|EC|Temp|BatV):\n' + pts.filter(p => p.t >= now - 48 * 3600e3).map(p => [new Date(p.t).toLocaleString('de-CH', { timeZone: 'Europe/Zurich' }), p.tu, p.do, p.ec, p.te, p.bat].join(' | ')).join('\n'));
   const ref = base.collection('sensoren').doc('wasserqualitaet');
   const prev = (await ref.get()).data() || {};
   const r = WQ.auswerten(pts, set, prev, now);
-  console.log('Wasserqualität', JSON.stringify(r.last), 'Basis', JSON.stringify(r.basis), 'Alarme', r.alarme.map(a => a.k).join(',') || '-');
+  console.log('Wasserqualität ok, Punkte', pts.length); detail('Wasserqualität', JSON.stringify(r.last), 'Basis', JSON.stringify(r.basis), 'Alarme', r.alarme.map(a => a.k).join(',') || '-');
   // Push nur bei neuer Alarmart, zurücksetzen wenn wieder normal
   const sig = r.alarme.map(a => a.k).sort().join(',');
   const neu = r.alarme.filter(a => !(prev.alarmSig || '').split(',').includes(a.k));
