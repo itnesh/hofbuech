@@ -803,11 +803,16 @@ function lagerKorrektur() {
   W.setSettings({ ...S.set, korrLager2026: today() });
   if (msg.length) toast('Lager korrigiert (linear bis 16.04.2026): ' + msg.join(', '));
 }
+// Ø Verbrauch seit Beginn der laufenden Fütterungsperiode, höchstens 90 Tage zurück.
+// Neue Periode = erster Verbrauch nach mehr als 45 Tagen ohne Eintrag (45, damit monatliches Erfassen keine Pause ist).
 function verbrauchProTag(was) {
-  const d = today(), von = addDays(d, -90), v = S.feld.filter(f => f.typ === 'verbrauch' && f.was === was);
+  const d = today(), v = S.feld.filter(f => f.typ === 'verbrauch' && f.was === was && f.datum && f.datum <= d);
   if (!v.length) return 0;
-  const first = v.map(f => f.datum).sort()[0], tage = Math.max(14, diff(first > von ? first : von, d));
-  return v.filter(f => f.datum >= von && f.datum <= d).reduce((a, f) => a + num(f.menge), 0) / tage;
+  const dat = v.map(f => f.datum).sort(), n = dat.length;
+  let start = dat[0];
+  if (diff(dat[n - 1], d) <= 45) for (let i = n - 1; i > 0; i--) if (diff(dat[i - 1], dat[i]) > 45) { start = dat[i]; break; }
+  const von90 = addDays(d, -90), von = start > von90 ? start : von90;
+  return v.filter(f => f.datum >= von).reduce((a, f) => a + num(f.menge), 0) / Math.max(14, diff(von, d));
 }
 function reichweite(was, bestand) {
   const r = verbrauchProTag(was); if (!r) return 'kein Verbrauch erfasst';
@@ -939,7 +944,7 @@ function anaLager() {
   <div class="card">${svgLines([H, Si, St], mons.map(m => MON[+m.slice(5, 7) - 1].slice(0, 1)), cols, 150, mons.map((m, i) => `Ende ${ML[+m.slice(5, 7) - 1]} ${m.slice(0, 4)}: Heu ${nf(H[i])} · Silage ${nf(Si[i])} · Stroh ${nf(St[i])}`), false, true)}<div class="legend"><span><i class="sw" style="background:${cols[0]}"></i>Heu</span><span><i class="sw" style="background:${cols[1]}"></i>Silage</span><span><i class="sw" style="background:${cols[2]}"></i>Stroh</span></div></div>
   <div style="margin-top:12px">${lagerKpi(L)}</div>
   <div class="list" style="margin-top:8px">${[['Heu', L.heu], ['Silage', L.silo], ['Stroh', L.stroh]].map(([w, v]) => `<div class="row one"><i class="bar green"></i><div class="main"><span class="t1"><span class="hd">${w}</span> <span class="ex">${esc(reichweite(w, v))}</span></span></div><small class="rt">${nf(verbrauchProTag(w) * 7)}/Woche</small></div>`).join('')}</div>
-  <p class="small muted" style="margin:6px 4px">Reichweite = aktueller Bestand geteilt durch den Ø Verbrauch der letzten 90 Tage. Inventur-Korrekturen zählen nicht als Verbrauch.</p>
+  <p class="small muted" style="margin:6px 4px">Reichweite = aktueller Bestand geteilt durch den Ø Verbrauch seit Beginn der laufenden Fütterung (höchstens 90 Tage zurück). Neu gezählt wird nach mehr als 45 Tagen ohne Verbrauch. Inventur-Korrekturen zählen nicht als Verbrauch.</p>
   <div class="toolbar">${jahrSel()}<button class="btn pri" data-act="form" data-f="inventur">+ Inventur</button></div>
   <div class="list">${feldRows(logs)}</div>`;
 }
