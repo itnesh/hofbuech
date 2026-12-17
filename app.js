@@ -1,5 +1,5 @@
 // hofbuech - Hof-App (PWA). Daten lokal oder in Firestore (hoefe/{schluessel}/...).
-const VERSION = '1.35.0';
+const VERSION = '1.35.1';
 const DSK = () => window.matchMedia('(min-width:1100px)').matches; // Browser-Layout (Laptop/Monitor), Smartphone unverändert
 
 /* ---------- Helfer ---------- */
@@ -285,6 +285,7 @@ function render() {
   feldMigration(); auslaufBereinigen(); lagerKorrektur(); behFreiKorr(); labiolaSeed(); setTimeout(ausbArchivieren, 0); if (!SENS.zuletzt) setTimeout(() => sensorenLaden(), 0);
   if (document.querySelector('.sheet.show [data-dirty="1"]')) return; // Formular offen und bearbeitet: nicht neu zeichnen
   const h = location.hash.replace(/^#\/?/, '') || 'start';
+  if (h === 'journale/schlachtpreise' && document.activeElement && document.activeElement.dataset.spr) return; // Rechner: Eingabe nicht unterbrechen
   const p = h.split('/');
   const view = $('#view');
   const back = $('#back');
@@ -1009,15 +1010,34 @@ function spStand() {
   const ks = Object.keys(W).sort(), tag = {}; ks.forEach(k => tag[k] = kwMontag(k));
   // Preis gilt ab Montag der Woche, bis eine neue Woche kommt (Feiertagswochen ohne Publikation: höchstens 3 Wochen zurück)
   const am = d => { const k = ks.filter(k => tag[k] <= d).pop(); return k && diff(tag[k], d) < 28 ? k : null; };
-  const k = am(today()) || ks[ks.length - 1], [j, w] = k.split('-'), vk = `${j - 1}-${w}`;
-  const vj = W[vk] ? vk : am(kwMontag(vk)), v1 = am(addDays(tag[k], -7)), v4 = am(addDays(tag[k], -28)), nx = ks[ks.indexOf(k) + 1];
-  return { x, W, k, j: +j, w: +w, ab: tag[k], akt: W[k], vj, vw: v1, v4, nx, nxAb: nx ? tag[nx] : null };
+  const k = am(today()) || ks[ks.length - 1], [j, w] = k.split('-'), nx = ks[ks.indexOf(k) + 1];
+  return { x, W, k, j: +j, w: +w, ab: tag[k], akt: W[k], nx, nxAb: nx ? tag[nx] : null };
 }
+// Rechner: Lebendgewicht -> Ertrag. Eingaben bleiben auf dem Gerät gespeichert. Ausbeute Klasse T gemäss Proviande-Tabelle: VK 48, RG 52, KV 57 %
+const SP_N = ['Kuh', 'Rind', 'Kalb'], SP_AUSB = [48, 52, 57];
+const spZahl = v => { const n = parseFloat(String(v ?? '').replace(/['’\s]/g, '').replace(',', '.')); return isFinite(n) && n > 0 ? n : 0; };
+const spEin = () => { let e = null; try { e = JSON.parse(localStorage.getItem('hb-sprechner') || 'null'); } catch (x) { } return { lg: ['', '', ''], au: ['', '', ''], ...(e || {}) }; };
+function spErg(i, preis, e) {
+  const lg = spZahl(e.lg[i]), au = Math.min(100, spZahl(e.au[i]) || SP_AUSB[i]), sg = lg * au / 100;
+  if (!lg) return '<b>-</b><small>&nbsp;</small>';
+  const h = i === 0 && lg < 450 ? 'Abzug: unter 450 kg LG' : i === 1 && sg > 300 ? 'Abzug: über 300 kg SG' : i === 2 && sg > 130 ? 'Abzug: über 130 kg SG' : '';
+  return `<b>${Math.round(sg * preis).toLocaleString('de-CH')}</b><small>${nf(sg)} kg SG</small>${h ? `<small class="warn">${h}</small>` : ''}`;
+}
+function spRechner(s) {
+  const e = spEin();
+  return `<div class="sec-t">Rechner · Preise KW ${s.w}</div><div class="card sprech"><div class="spr h"><span></span><span>Lebend kg</span><span>Ausbeute %</span><span>Ertrag CHF</span></div>
+  ${SP_N.map((n, i) => `<div class="spr"><span class="n"><b>${n}</b><small>${s.akt[i].toFixed(2)}</small></span><input type="text" inputmode="decimal" autocomplete="off" data-spr="lg" data-i="${i}" value="${esc(e.lg[i])}" placeholder="kg" aria-label="Lebendgewicht ${n} in kg"><input type="text" inputmode="decimal" autocomplete="off" data-spr="au" data-i="${i}" value="${esc(e.au[i])}" placeholder="${SP_AUSB[i]}" aria-label="Ausbeute ${n} in Prozent"><span class="e" id="spr${i}">${spErg(i, s.akt[i], e)}</span></div>`).join('')}</div>`;
+}
+document.addEventListener('input', ev => {
+  const t = ev.target; if (!t.dataset || !t.dataset.spr) return;
+  const e = spEin(), i = +t.dataset.i, s = spStand(); e[t.dataset.spr][i] = t.value;
+  try { localStorage.setItem('hb-sprechner', JSON.stringify(e)); } catch (x) { }
+  const o = $('#spr' + i); if (o && s) o.innerHTML = spErg(i, s.akt[i], e);
+});
 function anaSchlacht() {
   const s = spStand(); if (!s) return '<div class="empty">Noch keine Preise geladen. Der Hintergrund-Job lädt sie am Donnerstag von Proviande.</div>';
-  const N = ['Kuh', 'Rind', 'Kalb'], KAT = ['VK', 'RG', 'KV'], J = s.j, f2 = v => v.toFixed(2), W = s.W;
+  const N = SP_N, KAT = ['VK', 'RG', 'KV'], J = s.j, f2 = v => v.toFixed(2), W = s.W;
   const dz = (a, b) => { const d = Math.round((a - b) * 100) / 100; return d > 0 ? '+' + f2(d) : d < 0 ? '-' + f2(-d) : '0.00'; };
-  const row = (h, k) => `<div class="stats-row"><span class="stats-h">${h}</span>${N.map((n, i) => `<span class="stat ${k && s.akt[i] < W[k][i] ? 'low' : ''}"><b>${k ? dz(s.akt[i], W[k][i]) : '-'}</b><span>${k ? f2(W[k][i]) : '-'}</span></span>`).join('')}</div>`;
   const kws = Array.from({ length: 53 }, (_, i) => String(i + 1).padStart(2, '0')).filter(w => w !== '53' || W[`${J}-53`] || W[`${J - 1}-53`]);
   const cols = ['#B9BFBA', '#2E8B62'];
   const karte = (n, i) => {
@@ -1028,10 +1048,9 @@ function anaSchlacht() {
   const neu = s.nx && N.map((n, i) => `${n} ${f2(W[s.nx][i])} (${dz(W[s.nx][i], s.akt[i])})`).join(' · ');
   const alt = diff(s.ab, today()) > 20;
   return `${alt ? `<div class="note small" style="margin:8px 0">Letzter Preis gilt ab ${fmt(s.ab)}, seither keine neuen Daten von Proviande.</div>` : ''}${neu ? `<div class="note blue small" style="margin:8px 0"><b>Ab ${fmt(s.nxAb)}:</b> ${neu}</div>` : ''}
-  <div class="stats"><div class="stats-row"><span class="stats-h">KW ${s.w}</span>${N.map((n, i) => `<span class="stat"><b>${f2(s.akt[i])}</b><span>${n}</span></span>`).join('')}</div>
-  ${row('Vorwoche', s.vw)}${row('4 Wochen', s.v4)}${row('Vorjahr', s.vj)}</div>
+  ${spRechner(s)}
   ${N.map(karte).join('')}
-  <p class="small muted" style="margin:8px 4px">CHF pro kg Schlachtgewicht, Klasse T3, gültig ab ${fmt(s.ab)}. Grosse Zahl = Veränderung, klein = damaliger Preis. Kuh = VK, Rind = RG (bis 900 Tage, nicht gekalbt), Kalb = KV (bis 240 Tage). QM-Wochenpreise für überwachte öffentliche Märkte, ohne Fracht und Margen, vor Zuschlägen und Abzügen. Quelle: Proviande.</p>
+  <p class="small muted" style="margin:8px 4px">CHF pro kg Schlachtgewicht, Klasse T3, gültig ab ${fmt(s.ab)}. Ertrag = Lebendgewicht × Ausbeute × Preis. Ausbeute-Vorgabe gemäss Proviande für Klasse T, anpassbar. Kuh = VK, Rind = RG (bis 900 Tage, nicht gekalbt), Kalb = KV (bis 240 Tage). QM-Wochenpreise für überwachte öffentliche Märkte, ohne Fracht und Margen, vor Zuschlägen und Abzügen. Quelle: Proviande.</p>
   <div class="small muted" style="margin:0 4px">Aktualisiert ${s.x.aktualisiert ? esc(new Date(s.x.aktualisiert).toLocaleString('de-CH')) : '-'}</div>`;
 }
 function anaWetter() {
