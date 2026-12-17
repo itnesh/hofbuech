@@ -1,5 +1,5 @@
 // hofbuech - Hof-App (PWA). Daten lokal oder in Firestore (hoefe/{schluessel}/...).
-const VERSION = '1.35.1';
+const VERSION = '1.36.0';
 const DSK = () => window.matchMedia('(min-width:1100px)').matches; // Browser-Layout (Laptop/Monitor), Smartphone unverändert
 
 /* ---------- Helfer ---------- */
@@ -1016,22 +1016,41 @@ function spStand() {
 // Rechner: Lebendgewicht -> Ertrag. Eingaben bleiben auf dem Gerät gespeichert. Ausbeute Klasse T gemäss Proviande-Tabelle: VK 48, RG 52, KV 57 %
 const SP_N = ['Kuh', 'Rind', 'Kalb'], SP_AUSB = [48, 52, 57];
 const spZahl = v => { const n = parseFloat(String(v ?? '').replace(/['’\s]/g, '').replace(',', '.')); return isFinite(n) && n > 0 ? n : 0; };
-const spEin = () => { let e = null; try { e = JSON.parse(localStorage.getItem('hb-sprechner') || 'null'); } catch (x) { } return { lg: ['', '', ''], au: ['', '', ''], ...(e || {}) }; };
+const spEin = () => { let e = null; try { e = JSON.parse(localStorage.getItem('hb-sprechner') || 'null'); } catch (x) { } return { lg: ['', '', ''], au: ['', '', ''], r: 'SM', s: [{}, {}, {}], ...(e || {}) }; };
+const spSpeichern = e => { try { localStorage.setItem('hb-sprechner', JSON.stringify(e)); } catch (x) { } };
+// Durchschnitte: Kuh und Kalb gemäss Mutterkuh Schweiz (Gewicht Kühe, Geburtsgewicht, Tageszunahmen 2025; Original Braunvieh = Braunvieh im Fleischrinderherdebuch).
+// Rind: Ø Schlachtgewicht Schweiz 2025 (Proviande) 267 kg / 52 % = 513 kg, Rasse +/-5 % aus dem Verhältnis der Kuhgewichte abgeleitet.
+const SP_RASSE = { SM: { n: 'Simmentaler', kuh: [650, 850], geb: 40, tz: 1.372, f: 1.05 }, OB: { n: 'Original Braunvieh', kuh: [600, 750], geb: 42, tz: 1.312, f: 0.95 } };
+const SP_SG = [313, 267, 126]; // Ø Schlachtgewicht Schweiz 2025, Proviande
+// Schätzstufen: Zustand ca. 1 BCS-Punkt = 50 kg bei der Kuh (7 %), Grösse und Breite Erfahrungsansatz innerhalb der Rassenspanne
+const SP_STUFEN = [['g', 'Grösse', ['klein', 'mittel', 'gross'], 0.07], ['b', 'Breite', ['schmal', 'mittel', 'breit'], 0.05], ['k', 'Zustand', ['dünn', 'normal', 'fett'], 0.07]];
+const spMt = e => e.s[2].a || 6;
+function spBasis(i, e) {
+  const R = SP_RASSE[e.r] || SP_RASSE.SM;
+  return i === 0 ? (R.kuh[0] + R.kuh[1]) / 2 : i === 1 ? SP_SG[1] / 0.52 * R.f : R.geb + R.tz * spMt(e) * 30.4;
+}
+const spSchaetz = (i, e) => Math.round(spBasis(i, e) * (1 + SP_STUFEN.reduce((x, [k, , , f]) => x + (e.s[i][k] || 0) * f, 0)) / 5) * 5;
+function spPanel(i, e) {
+  const R = SP_RASSE[e.r] || SP_RASSE.SM, st = e.s[i], chip = (k, v, l, on) => `<button type="button" class="chip ${on ? 'on' : ''}" data-act="sprs" data-i="${i}" data-k="${k}" data-v="${v}">${l}</button>`;
+  const info = i === 0 ? `Ø ${R.n} ${nf(spBasis(0, e))} kg (${R.kuh.join('-')})` : i === 1 ? `Ø Rind ${Math.round(spBasis(1, e))} kg` : `Ø ${R.n} mit ${spMt(e)} Mt. ${Math.round(spBasis(2, e))} kg`;
+  return `<div class="spp">${i === 2 ? `<div class="spg"><span>Alter Mt.</span><div>${[3, 4, 5, 6, 7, 8].map(m => chip('a', m, m, spMt(e) === m)).join('')}</div></div>` : ''}
+  ${SP_STUFEN.map(([k, l, n]) => `<div class="spg"><span>${l}</span><div>${n.map((t, q) => chip(k, q - 1, t, (st[k] || 0) === q - 1)).join('')}</div></div>`).join('')}
+  <small>${info} · Schlachtgewicht Ø Schweiz ${SP_SG[i]} kg</small></div>`;
+}
 function spErg(i, preis, e) {
-  const lg = spZahl(e.lg[i]), au = Math.min(100, spZahl(e.au[i]) || SP_AUSB[i]), sg = lg * au / 100;
-  if (!lg) return '<b>-</b><small>&nbsp;</small>';
+  const ein = spZahl(e.lg[i]), lg = ein || spSchaetz(i, e), au = Math.min(100, spZahl(e.au[i]) || SP_AUSB[i]), sg = lg * au / 100;
   const h = i === 0 && lg < 450 ? 'Abzug: unter 450 kg LG' : i === 1 && sg > 300 ? 'Abzug: über 300 kg SG' : i === 2 && sg > 130 ? 'Abzug: über 130 kg SG' : '';
-  return `<b>${Math.round(sg * preis).toLocaleString('de-CH')}</b><small>${nf(sg)} kg SG</small>${h ? `<small class="warn">${h}</small>` : ''}`;
+  return `<b>${Math.round(sg * preis).toLocaleString('de-CH')}</b><small>${ein ? '' : 'ca. '}${nf(Math.round(sg))} kg SG</small>${h ? `<small class="warn">${h}</small>` : ''}`;
 }
 function spRechner(s) {
   const e = spEin();
-  return `<div class="sec-t">Rechner · Preise KW ${s.w}</div><div class="card sprech"><div class="spr h"><span></span><span>Lebend kg</span><span>Ausbeute %</span><span>Ertrag CHF</span></div>
-  ${SP_N.map((n, i) => `<div class="spr"><span class="n"><b>${n}</b><small>${s.akt[i].toFixed(2)}</small></span><input type="text" inputmode="decimal" autocomplete="off" data-spr="lg" data-i="${i}" value="${esc(e.lg[i])}" placeholder="kg" aria-label="Lebendgewicht ${n} in kg"><input type="text" inputmode="decimal" autocomplete="off" data-spr="au" data-i="${i}" value="${esc(e.au[i])}" placeholder="${SP_AUSB[i]}" aria-label="Ausbeute ${n} in Prozent"><span class="e" id="spr${i}">${spErg(i, s.akt[i], e)}</span></div>`).join('')}</div>`;
+  return `<div class="sec-t">Rechner · Preise KW ${s.w}</div><div class="card sprech"><div class="chips spra">${Object.entries(SP_RASSE).map(([k, v]) => `<button type="button" class="chip ${e.r === k ? 'on' : ''}" data-act="sprr" data-v="${k}">${v.n}</button>`).join('')}</div><div class="spr h"><span></span><span>Lebend kg</span><span>Ausbeute %</span><span>Ertrag CHF</span></div>
+  ${SP_N.map((n, i) => `<div class="spr"><span class="n"><b>${n}</b><small>${s.akt[i].toFixed(2)}</small></span><input type="text" inputmode="decimal" autocomplete="off" data-spr="lg" data-i="${i}" value="${esc(e.lg[i])}" placeholder="${spSchaetz(i, e)}" aria-label="Lebendgewicht ${n} in kg"><input type="text" inputmode="decimal" autocomplete="off" data-spr="au" data-i="${i}" value="${esc(e.au[i])}" placeholder="${SP_AUSB[i]}" aria-label="Ausbeute ${n} in Prozent"><span class="e" id="spr${i}">${spErg(i, s.akt[i], e)}</span><button type="button" class="spo" data-act="spro" data-i="${i}" aria-expanded="${UI.spOpen === i}">Gewicht schätzen ${UI.spOpen === i ? '▴' : '▾'}</button>${UI.spOpen === i ? spPanel(i, e) : ''}</div>`).join('')}</div>`;
 }
 document.addEventListener('input', ev => {
   const t = ev.target; if (!t.dataset || !t.dataset.spr) return;
   const e = spEin(), i = +t.dataset.i, s = spStand(); e[t.dataset.spr][i] = t.value;
-  try { localStorage.setItem('hb-sprechner', JSON.stringify(e)); } catch (x) { }
+  spSpeichern(e);
   const o = $('#spr' + i); if (o && s) o.innerHTML = spErg(i, s.akt[i], e);
 });
 function anaSchlacht() {
@@ -1050,7 +1069,7 @@ function anaSchlacht() {
   return `${alt ? `<div class="note small" style="margin:8px 0">Letzter Preis gilt ab ${fmt(s.ab)}, seither keine neuen Daten von Proviande.</div>` : ''}${neu ? `<div class="note blue small" style="margin:8px 0"><b>Ab ${fmt(s.nxAb)}:</b> ${neu}</div>` : ''}
   ${spRechner(s)}
   ${N.map(karte).join('')}
-  <p class="small muted" style="margin:8px 4px">CHF pro kg Schlachtgewicht, Klasse T3, gültig ab ${fmt(s.ab)}. Ertrag = Lebendgewicht × Ausbeute × Preis. Ausbeute-Vorgabe gemäss Proviande für Klasse T, anpassbar. Kuh = VK, Rind = RG (bis 900 Tage, nicht gekalbt), Kalb = KV (bis 240 Tage). QM-Wochenpreise für überwachte öffentliche Märkte, ohne Fracht und Margen, vor Zuschlägen und Abzügen. Quelle: Proviande.</p>
+  <p class="small muted" style="margin:8px 4px">CHF pro kg Schlachtgewicht, Klasse T3, gültig ab ${fmt(s.ab)}. Ertrag = Lebendgewicht × Ausbeute × Preis. Graue Zahlen = Schätzung bzw. Vorgabe, eigene Eingabe geht vor. Ausbeute gemäss Proviande für Klasse T. Gewichte: Kuh und Kalb nach Mutterkuh Schweiz, Rind nach Ø Schlachtgewicht Schweiz 2025. Die Schätzung ist grob, genauer sind Waage oder Massband (Brustumfang). Kuh = VK, Rind = RG (bis 900 Tage, nicht gekalbt), Kalb = KV (bis 240 Tage). QM-Wochenpreise für überwachte öffentliche Märkte, ohne Fracht und Margen, vor Zuschlägen und Abzügen. Quelle: Proviande.</p>
   <div class="small muted" style="margin:0 4px">Aktualisiert ${s.x.aktualisiert ? esc(new Date(s.x.aktualisiert).toLocaleString('de-CH')) : '-'}</div>`;
 }
 function anaWetter() {
@@ -2523,6 +2542,14 @@ document.addEventListener('click', e => {
   else if (a === 'filtlink') { const v = el.dataset.v, F = UI.tierFilter; F.q = ''; F.abg = false; if (['Kalb', 'Rind', 'Kuh'].includes(v)) { F.kat = v; F.lakt = ''; } else { F.lakt = v; F.kat = ''; } }
   else if (a === 'reset') { Object.assign(UI.tierFilter, { kat: '', lakt: '', q: '' }); render(); }
   else if (a === 'abg') { UI.tierFilter.abg = !UI.tierFilter.abg; render(); }
+  else if (a === 'sprr' || a === 'sprs' || a === 'spro') {
+    if (document.activeElement && document.activeElement.dataset.spr) document.activeElement.blur();
+    const e = spEin(), i = +el.dataset.i;
+    if (a === 'spro') UI.spOpen = UI.spOpen === i ? null : i;
+    else if (a === 'sprr') { e.r = el.dataset.v; e.lg = ['', '', '']; spSpeichern(e); }
+    else { e.s[i] = { ...e.s[i], [el.dataset.k]: +el.dataset.v }; e.lg[i] = ''; spSpeichern(e); }
+    render();
+  }
   else if (a === 'wqr') { UI.wqR = el.dataset.v; render(); }
   else if (a === 'jtab') { UI.jTab = el.dataset.v; if (el.tagName === 'BUTTON') render(); }
   else if (a === 'ftab') { UI.fTab = el.dataset.v; if (el.tagName === 'BUTTON') render(); }
