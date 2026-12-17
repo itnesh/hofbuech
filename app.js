@@ -1,5 +1,5 @@
 // hofbuech - Hof-App (PWA). Daten lokal oder in Firestore (hoefe/{schluessel}/...).
-const VERSION = '1.34.2';
+const VERSION = '1.35.0';
 const DSK = () => window.matchMedia('(min-width:1100px)').matches; // Browser-Layout (Laptop/Monitor), Smartphone unverändert
 
 /* ---------- Helfer ---------- */
@@ -736,7 +736,7 @@ function jahre(listen) { const s = new Set([String(new Date().getFullYear())]); 
 function jahrSel() { return `<select class="sel" data-act="jahr" aria-label="Jahr">${jahre([S.behandlungen, S.auslauf, S.feld]).map(j => `<option ${j === UI.jahr ? 'selected' : ''}>${j}</option>`).join('')}</select>`; }
 
 function vJournale() {
-  const SECT = { lager: 'Lager', auslauf: 'Auslaufjournal', behandlung: 'Behandlungsjournal', feld: 'Wiesenjournal', zucht: 'Zucht', traenkefass: 'Tränkefass', wasserstand: 'Wasserstand', wasserqualitaet: 'Wasserqualität', ausbringen: 'Gülle / Mist ausbringen', wetter: 'Agrometeo', kamera: 'CowCatcher' };
+  const SECT = { lager: 'Lager', auslauf: 'Auslaufjournal', behandlung: 'Behandlungsjournal', feld: 'Wiesenjournal', zucht: 'Zucht', traenkefass: 'Tränkefass', wasserstand: 'Wasserstand', wasserqualitaet: 'Wasserqualität', ausbringen: 'Gülle / Mist ausbringen', wetter: 'Agrometeo', schlachtpreise: 'Schlachtpreise', kamera: 'CowCatcher' };
   if (!SECT[UI.jTab]) return anaKacheln();
   const tabs = `<div class="anah"><a class="back" href="#/journale/">‹ Übersicht</a><b>${SECT[UI.jTab]}</b></div>`;
   if (UI.jTab === 'auslauf') return tabs + vAuslauf();
@@ -747,6 +747,7 @@ function vJournale() {
   if (UI.jTab === 'wasserqualitaet') return tabs + anaWq();
   if (UI.jTab === 'wetter') return tabs + anaWetter();
   if (UI.jTab === 'ausbringen') return tabs + anaAusbringen();
+  if (UI.jTab === 'schlachtpreise') return tabs + anaSchlacht();
   if (UI.jTab === 'kamera') return tabs + anaKamera();
   const list = S.behandlungen.filter(b => (b.datum || '').startsWith(UI.jahr)).sort((a, b) => a.datum < b.datum ? 1 : -1);
   const offen = S.behandlungen.filter(b => b.freiAb && b.freiAb > today());
@@ -892,11 +893,12 @@ function svgBars(series, labels, colors, h = 150) {
 }
 const CHARTS = {};
 function svgLines(series, labels, colors, h = 150, tips = null, dyn = false, alle = false) {
-  const W = chartW(), pad = 26, n = labels.length, all = series.flat().filter(v => v !== null && v !== undefined);
+  const W = chartW(), pad = 26, n = labels.length, fein = dyn === 'fein', zf = v => fein ? v.toFixed(1) : nf(v), all = series.flat().filter(v => v !== null && v !== undefined);
   let mx = Math.max(1, ...all), mn = Math.min(0, ...all);
-  if (dyn && all.length) { const a = Math.min(...all), b = Math.max(...all), p = Math.max(1, (b - a) * 0.12); mn = Math.max(0, Math.floor(a - p)); mx = dyn === 'frei' ? Math.ceil(b + p) : Math.min(100, Math.ceil(b + p)); if (mx - mn < 4) { mn = Math.max(0, mn - 2); mx = mn + 4; } }
+  if (fein && all.length) { mn = Math.floor((Math.min(...all) - 0.1) * 2) / 2; mx = Math.ceil((Math.max(...all) + 0.1) * 2) / 2; }
+  else if (dyn && all.length) { const a = Math.min(...all), b = Math.max(...all), p = Math.max(1, (b - a) * 0.12); mn = Math.max(0, Math.floor(a - p)); mx = dyn === 'frei' ? Math.ceil(b + p) : Math.min(100, Math.ceil(b + p)); if (mx - mn < 4) { mn = Math.max(0, mn - 2); mx = mn + 4; } }
   const x = i => pad + i * (W - pad - 6) / Math.max(1, n - 1), y = v => 8 + (mx - v) / (mx - mn || 1) * (h - 30);
-  let g = `<line x1="${pad}" x2="${W}" y1="${y(mn > 0 ? mn : 0)}" y2="${y(mn > 0 ? mn : 0)}" stroke="#E2E4DF"/><text x="0" y="12" font-size="9" fill="#5F6862">${nf(mx)}</text>${mn !== 0 || dyn ? `<text x="0" y="${y(mn) - 2}" font-size="9" fill="#5F6862">${nf(mn)}</text>` : ''}`;
+  let g = `<line x1="${pad}" x2="${W}" y1="${y(mn > 0 ? mn : 0)}" y2="${y(mn > 0 ? mn : 0)}" stroke="#E2E4DF"/><text x="0" y="12" font-size="9" fill="#5F6862">${zf(mx)}</text>${mn !== 0 || dyn ? `<text x="0" y="${y(mn) - 2}" font-size="9" fill="#5F6862">${zf(mn)}</text>` : ''}`;
   series.forEach((s, k) => { g += `<polyline fill="none" stroke="${colors[k]}" stroke-width="2.2" stroke-linejoin="round" points="${s.map((v, i) => v === null || v === undefined ? '' : `${x(i)},${y(v)}`).filter(Boolean).join(' ')}"/>`; });
   labels.forEach((l, i) => { if (alle || i % Math.ceil(n / 8) === 0) g += `<text x="${x(i)}" y="${h - 4}" font-size="9" text-anchor="middle" fill="#5F6862">${l}</text>`; });
   const id = 'c' + Math.random().toString(36).slice(2, 8);
@@ -920,6 +922,7 @@ function anaKacheln() {
   const ha = herdeAm();
   const ausK = ha ? kp(esc(ha.typ), `${diff(ha.datum, today()) + 1} T.`) : kp('-');
   const sensK = id => { const sx = S.sensoren.find(x => x.id === id); if (!sx || !sx.last) return kp('-'); const pc = sx.last.prozent !== undefined && sx.last.prozent !== null, v = pc ? sx.last.prozent : sx.last.wert; if (v === null || v === undefined) return kp('-'); return kp(`${nf(Math.round(v))} ${pc ? '%' : 'cm'}`, '', (pc && v < 30) || sx.fehlerSeit ? 'low' : ''); };
+  const sp = spStand(), spK = sp ? kp(sp.akt[0].toFixed(2), 'Kuh') : '';
   return `<div class="mkgrid">
     ${kb('auslauf', 'Auslaufjournal', 'Weide, Laufhof, Alp', IC.auslauf, 'g1', ausK)}
     ${kb('feld', 'Wiesenjournal', 'Düngung, Ernte', IC.ernte, 'g1')}
@@ -929,6 +932,7 @@ function anaKacheln() {
     ${kb('wasserqualitaet', 'Wasserqualität', 'Trübung, pH, Leitfähigkeit', I('<path d="M12 3s6 7 6 11a6 6 0 0 1-12 0c0-4 6-11 6-11z"/>'), 'g2')}
     ${kb('wetter', 'Agrometeo', 'Niederschlag, Temperatur', I('<path d="M7 18a4 4 0 0 1-.5-8 6 6 0 0 1 11.5 1.5A3.5 3.5 0 0 1 17.5 18z"/>'), 'g2')}
     ${kb('lager', 'Lager', 'Heu, Silage, Stroh', IC.verbrauch, 'g3')}
+    ${kb('schlachtpreise', 'Schlachtpreise', 'Kuh, Rind, Kalb', I('<path d="M4 19V5"/><path d="M4 19h16"/><path d="M7 14l4-4 3 3 5-6"/>'), 'g3', spK)}
     ${kb('kamera', 'CowCatcher', `${offen} offen · Brunst je Tier`, I('<path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/>'), 'g5')}
     ${kb('ausbringen', 'Gülle / Mist ausbringen', 'Darf ich heute?', IC.duengung || IC.ernte, 'g4')}
   </div>`;
@@ -997,6 +1001,38 @@ function anaWq() {
   <div class="card">${wsChart()}${chart('tu')}${chart('do')}${chart('ec')}${temp.length > 1 ? `<div class="small muted" style="margin-top:8px">Wassertemperatur (°C)</div>${svgLines([temp.map(x => x.te)], temp.map(x => lab(x.t)), ['#E0A35C'], 100, temp.map(x => `${ft(x.t)} · ${nf(x.te)} °C`), 'frei')}` : ''}</div>
   <p class="small muted" style="margin:8px 4px">Alarm bei Leitfähigkeit ±${nf(G.ec)} %, Trübung +${nf(G.tu)} NTU oder pH ±${nf(G.do)} gegenüber der Basis (Median der letzten 7 Tage ohne die letzten 6 Std., Daten ab ${esc(S.set.wqAb || WQ.AB)}). ${B ? `Basis aus ${B.n} Messungen.` : 'Basis wird aufgebaut (mind. 12 Messungen nötig), bis dahin kein Alarm.'} Push stündlich über den Hintergrund-Job. Trübungssonde mit Offset ca. 20-25 NTU, nur als Trend nutzbar. Leitfähigkeit noch unkalibriert.</p>
   <div class="small muted" style="margin:0 4px">Aktualisiert ${sx.aktualisiert ? esc(new Date(sx.aktualisiert).toLocaleString('de-CH')) : '-'}</div>`;
+}
+/* ---------- Schlachtpreise Proviande (T3, CHF/kg SG): wochen['JJJJ-KW'] = [Kuh, Rind, Kalb], geladen vom GitHub-Job am Donnerstag ---------- */
+const kwMontag = k => { const [j, w] = k.split('-').map(Number), d = new Date(j, 0, 4); d.setDate(4 - (d.getDay() + 6) % 7 + (w - 1) * 7); return iso(d); };
+function spStand() {
+  const x = S.sensoren.find(s => s.id === 'schlachtpreise'), W = x && x.wochen; if (!W) return null;
+  const ks = Object.keys(W).sort(), tag = {}; ks.forEach(k => tag[k] = kwMontag(k));
+  // Preis gilt ab Montag der Woche, bis eine neue Woche kommt (Feiertagswochen ohne Publikation: höchstens 3 Wochen zurück)
+  const am = d => { const k = ks.filter(k => tag[k] <= d).pop(); return k && diff(tag[k], d) < 28 ? k : null; };
+  const k = am(today()) || ks[ks.length - 1], [j, w] = k.split('-'), vk = `${j - 1}-${w}`;
+  const vj = W[vk] ? vk : am(kwMontag(vk)), v1 = am(addDays(tag[k], -7)), v4 = am(addDays(tag[k], -28)), nx = ks[ks.indexOf(k) + 1];
+  return { x, W, k, j: +j, w: +w, ab: tag[k], akt: W[k], vj, vw: v1, v4, nx, nxAb: nx ? tag[nx] : null };
+}
+function anaSchlacht() {
+  const s = spStand(); if (!s) return '<div class="empty">Noch keine Preise geladen. Der Hintergrund-Job lädt sie am Donnerstag von Proviande.</div>';
+  const N = ['Kuh', 'Rind', 'Kalb'], KAT = ['VK', 'RG', 'KV'], J = s.j, f2 = v => v.toFixed(2), W = s.W;
+  const dz = (a, b) => { const d = Math.round((a - b) * 100) / 100; return d > 0 ? '+' + f2(d) : d < 0 ? '-' + f2(-d) : '0.00'; };
+  const row = (h, k) => `<div class="stats-row"><span class="stats-h">${h}</span>${N.map((n, i) => `<span class="stat ${k && s.akt[i] < W[k][i] ? 'low' : ''}"><b>${k ? dz(s.akt[i], W[k][i]) : '-'}</b><span>${k ? f2(W[k][i]) : '-'}</span></span>`).join('')}</div>`;
+  const kws = Array.from({ length: 53 }, (_, i) => String(i + 1).padStart(2, '0')).filter(w => w !== '53' || W[`${J}-53`] || W[`${J - 1}-53`]);
+  const cols = ['#B9BFBA', '#2E8B62'];
+  const karte = (n, i) => {
+    const se = y => kws.map(w => W[`${y}-${w}`] ? W[`${y}-${w}`][i] : null), a = se(J - 1), b = se(J);
+    const tips = kws.map((w, q) => `KW ${+w} · ${J}: ${b[q] === null ? '-' : f2(b[q])} · ${J - 1}: ${a[q] === null ? '-' : f2(a[q])}${a[q] !== null && b[q] !== null ? ` · ${dz(b[q], a[q])}` : ''}`);
+    return `<div class="sec-t">${n} (${KAT[i]})</div><div class="card">${svgLines([a, b], kws.map(w => String(+w)), cols, 140, tips, 'fein')}<div class="legend"><span><i class="sw" style="background:${cols[1]}"></i>${J}</span><span><i class="sw" style="background:${cols[0]}"></i>${J - 1}</span><span>Kalenderwoche</span></div></div>`;
+  };
+  const neu = s.nx && N.map((n, i) => `${n} ${f2(W[s.nx][i])} (${dz(W[s.nx][i], s.akt[i])})`).join(' · ');
+  const alt = diff(s.ab, today()) > 20;
+  return `${alt ? `<div class="note small" style="margin:8px 0">Letzter Preis gilt ab ${fmt(s.ab)}, seither keine neuen Daten von Proviande.</div>` : ''}${neu ? `<div class="note blue small" style="margin:8px 0"><b>Ab ${fmt(s.nxAb)}:</b> ${neu}</div>` : ''}
+  <div class="stats"><div class="stats-row"><span class="stats-h">KW ${s.w}</span>${N.map((n, i) => `<span class="stat"><b>${f2(s.akt[i])}</b><span>${n}</span></span>`).join('')}</div>
+  ${row('Vorwoche', s.vw)}${row('4 Wochen', s.v4)}${row('Vorjahr', s.vj)}</div>
+  ${N.map(karte).join('')}
+  <p class="small muted" style="margin:8px 4px">CHF pro kg Schlachtgewicht, Klasse T3, gültig ab ${fmt(s.ab)}. Grosse Zahl = Veränderung, klein = damaliger Preis. Kuh = VK, Rind = RG (bis 900 Tage, nicht gekalbt), Kalb = KV (bis 240 Tage). QM-Wochenpreise für überwachte öffentliche Märkte, ohne Fracht und Margen, vor Zuschlägen und Abzügen. Quelle: Proviande.</p>
+  <div class="small muted" style="margin:0 4px">Aktualisiert ${s.x.aktualisiert ? esc(new Date(s.x.aktualisiert).toLocaleString('de-CH')) : '-'}</div>`;
 }
 function anaWetter() {
   const a = S.sensoren.find(x => x.id === 'agrometeo');

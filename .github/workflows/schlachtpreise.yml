@@ -1,0 +1,22 @@
+name: Schlachtpreise laden (Proviande)
+on:
+  schedule:
+    - cron: '0 15 * * 4'   # Donnerstag 16:00 Winterzeit / 17:00 Sommerzeit (Proviande publiziert am Donnerstag)
+    - cron: '0 5 * * 5'    # Freitag früh als Absicherung
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['scripts/schlachtpreise*', '.github/workflows/schlachtpreise.yml']
+jobs:
+  preise:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install --omit=dev
+        working-directory: scripts
+      - run: node schlachtpreise.mjs
+        working-directory: scripts
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
