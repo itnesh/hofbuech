@@ -47,7 +47,11 @@ for (const z of pz) {
 }
 const [lab, auf] = await Promise.all(['labiola', 'aufgaben'].map(load));
 for (const o of lab) if (o.szp) hit(`${y}-${o.szp}`, [3, 0], `Labiola Obj. ${o.nr} ${o.flurname || ''}: Schnitt erlaubt`);
-for (const a of auf) {
+// gleiche Auswahl wie die App (labAufg/aufgabeFaellig): ohne archivierte, ohne Duplikate (vid), nur im Vertragszeitraum
+const seenVid = new Set();
+const aufAktiv = auf.filter(a => !a.archiv && (!a.vid || (seenVid.has(a.vid) ? false : seenVid.add(a.vid))));
+for (const a of aufAktiv) {
+  if (a.art !== 'einmalig' && ((a.vonJahr && +y < a.vonJahr) || (a.bisJahr && +y > a.bisJahr))) continue;
   const due = a.art === 'einmalig' ? a.faellig : (a.faelligMT ? `${y}-${a.faelligMT}` : null);
   if (!due || !due.startsWith(y) || (a.erledigt || {})[y]) continue;
   hit(due, [14, 3, 0], `Labiola-Pendenz: ${a.titel}`);
