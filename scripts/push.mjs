@@ -61,7 +61,7 @@ if (TEST && !msgs.length) msgs.push('Test: Push funktioniert.');
 console.log(today, 'Termine', msgs.length, 'Geräte', geraete.length); detail(msgs);
 if (!msgs.length || !geraete.length) process.exit(0);
 
-const title = msgs.length === 1 ? 'hofbuech' : `hofbuech: ${msgs.length} Termine`;
+const title = msgs.length === 1 ? 'Hofpuls' : `Hofpuls: ${msgs.length} Termine`;
 const body = msgs.join('\n');
 for (const g of geraete) {
   try {
