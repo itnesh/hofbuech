@@ -563,11 +563,6 @@ def training_speichern(im, felder, boxen, c, s, fs_url, fs_wert, tid):
 def anfrage(CFG, basis, log, sitzung, fs_url, fs_wert, push):
     """Hofpuls: Ampel antippen -> fgauftrag/aktuell mit status 'offen' -> sofort pruefen und sensoren/fressgitter aktualisieren"""
     s = sitzung()
-    try:  # Alarme der Abkalbe-Checkliste (eigenes Modul, darf das Fressgitter nie blockieren)
-        import abkalbung
-        abkalbung.lauf(log, s, fs_url, fs_wert, push)
-    except Exception as e:
-        log.warning('Abkalbe-Alarme: %s', e)
     r = s.get(fs_url('fgauftrag/aktuell'), timeout=20)
     if r.status_code == 404:
         return

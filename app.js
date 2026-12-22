@@ -1,5 +1,5 @@
 // hofbuech - Hof-App (PWA). Daten lokal oder in Firestore (hoefe/{schluessel}/...).
-const VERSION = '1.37.0';
+const VERSION = '1.37.1';
 const DSK = () => window.matchMedia('(min-width:1100px)').matches; // Browser-Layout (Laptop/Monitor), Smartphone unverändert
 
 /* ---------- Helfer ---------- */
@@ -285,7 +285,7 @@ const UI = { tierFilter: { kat: '', lakt: '', q: '', sort: 'alter', abg: false }
 function render() {
   if (mode === 'firebase' && !USER) return;
   fgWarteCheck();
-  feldMigration(); auslaufBereinigen(); lagerKorrektur(); behFreiKorr(); labiolaSeed(); setTimeout(ausbArchivieren, 0); setTimeout(ckSyncAlle, 0); if (!SENS.zuletzt) setTimeout(() => sensorenLaden(), 0);
+  feldMigration(); auslaufBereinigen(); lagerKorrektur(); behFreiKorr(); labiolaSeed(); setTimeout(ausbArchivieren, 0); setTimeout(ckAlarmeWeg, 0); if (!SENS.zuletzt) setTimeout(() => sensorenLaden(), 0);
   if (document.querySelector('.sheet.show [data-dirty="1"]')) return; // Formular offen und bearbeitet: nicht neu zeichnen
   const h = location.hash.replace(/^#\/?/, '') || 'start';
   if (h === 'journale/schlachtpreise' && document.activeElement && document.activeElement.dataset.spr) return; // Rechner: Eingabe nicht unterbrechen
@@ -725,7 +725,7 @@ function vLaktation(t) {
 }
 /* ---------- Abkalbe-Checkliste (Besamung bis 10 Tage nach dem Abkalben) ---------- */
 // checklisten/<besamungId>: { tierId, schritte: { <key>: { z: 'JJJJ-MM-TTTHH:MM', w: Resultat, n: Notiz, skip } }, temp: [{ z, w }] }
-// alarme/<besId>_<regel>: { um (ms), titel, text, url }. Der CowCatcher-Laptop schickt fällige Alarme als Push und löscht sie (scripts/cowcatcher/abkalbung.py).
+// Warnungen (ckRegeln) erscheinen nur in der App: Band auf der Startseite und in der Checkliste
 // Richtwerte: Swissmilk / UFA-Revue 9/2019 (Phasen, Vitalität Kalb, Nachgeburt ca. 8 h, 1 h ohne Fortschritt = Tierarzt), Mutterkuh Schweiz (4 l Kolostrum in 6-12 h), LK OÖ (Temperaturabfall)
 const CK_PH = [['t', 'Trächtigkeit'], ['v', 'Vorbereitung'], ['g', 'Geburt'], ['k', 'Kalb'], ['m', 'Kuh']];
 const CK = [
@@ -855,11 +855,6 @@ function ckTel() {
   const b = (nr, l, cls) => c(nr) ? `<a class="btn ck-tel ${cls}" href="tel:${c(nr)}">${ic}<span><b>${esc(l)}</b><small>${esc(nr)}</small></span></a>` : '';
   return `<div class="ck-tels">${b(s.taTel, `${s.taName || 'Tierarzt'} anrufen`, 'pri')}${b(s.taNotfall, 'Notfallnummer', '')}</div>`;
 }
-function ckAlarmStatus() {
-  const x = S.sensoren.find(a => a.id === 'alarme'), ok = x && Date.now() - (x.aktualisiert || 0) < 45 * 60e3, push = localStorage.getItem('hb-push');
-  if (!push) return '<div class="note small ck-al">Handy-Alarme: Push ist auf diesem Gerät aus. <a href="#/einstellungen">Einschalten</a></div>';
-  return ok ? '<p class="small muted ck-al">Handy-Alarme aktiv</p>' : '<div class="note small ck-al">Handy-Alarme laufen nicht: CowCatcher-Laptop meldet sich nicht. Warnungen erscheinen nur in der App.</div>';
-}
 function ckZeile(i, x) {
   const v = i.s[x.k], z = v ? null : ckSoll(i, x), rot = !v && z && !x.opt && (z.ms ? z.ms < Date.now() : z.d < today()) && !(x.p === 'v' && z.d >= addDays(today(), -14)) && x.p !== 't';
   const wl = v && v.w && x.o ? (x.o.find(o => o[0] === v.w) || [])[1] : '';
@@ -885,7 +880,6 @@ function vCheck(t, bid) {
   ${pr ? `<div class="note ${pr[0] === 'red' ? 'ck-rot' : pr[0] === 'warn' ? '' : pr[0]}"><b>${esc(pr[1])}</b>${pr[2] ? `<br>${esc(pr[2])}` : ''}${pr[0] === 'warn' ? '<br>Fällt in die Alpzeit.' : ''}</div>` : ''}
   ${nx && jung ? `<div class="card ck-next"><span class="small muted">Nächster Schritt${wt && wt.d && wt.d > today() ? ' · ab ' + fmt(wt.d) : ''}</span><b>${esc(nx.l)}</b>${nx.h ? `<span class="small muted">${esc(nx.h)}</span>` : ''}${spaet ? '' : `<button type="button" class="btn pri block" data-act="ck" data-b="${bes.id}" data-k="${nx.k}">Jetzt erfassen</button>`}</div>` : ''}
   ${ckTel()}
-  ${ckAlarmStatus()}
   ${CK_PH.map(([p, l]) => { const L = i.steps.filter(x => x.p === p); if (!L.length) return ''; const n = L.filter(x => i.s[x.k] || x.mess && i.temp.length).length, o = offen(p); return `<div class="ck-ph"><button type="button" class="ck-ph-h" data-act="ckph" data-v="${bes.id + p}" data-o="${o ? 1 : ''}" aria-expanded="${o}"><b>${l}</b><span class="muted small">${n} / ${L.length}</span><i class="${o ? 'auf' : ''}">›</i></button>${o ? L.map(x => ckZeile(i, x)).join('') : ''}</div>`; }).join('')}
   ${bes.leer ? `<button type="button" class="btn block" data-act="ckleer" data-b="${bes.id}" style="margin-top:10px">"Leer" zurücksetzen</button>` : ''}
   ${alt.length ? `<div class="sec-t">Frühere Checklisten</div><div class="btnlist">${alt.map(e => `<a class="btnrow" href="#/tier/${t.id}/checkliste/${e.id}"><span>Besamung ${fmt(e.datum)}</span><span class="muted">›</span></a>`).join('')}</div>` : ''}</div>`;
@@ -903,22 +897,11 @@ function ckSpeichern(bes, k, v, extra) {
   const i = S.checklisten.findIndex(x => x.id === bes.id); if (i >= 0) S.checklisten[i] = n; else S.checklisten.push(n);
   // Resultat "leer" / "wieder brünstig" beendet diese Trächtigkeit (Status Unbesamt)
   if (k === 'us' || k === 'brunstk') { const us = s.us && s.us.w, leer = us ? us === 'leer' : !!(s.brunstk && s.brunstk.w === 'bruenstig'); if (!!bes.leer !== leer) ckLeer(bes, leer); }
-  const t = tierById(bes.tierId), b = S.ereignisse.find(e => e.id === bes.id) || bes; if (t) ckAlarmeSync([ckInfo(t, b)], bes.id);
   schedule();
 }
 function ckLeer(bes, leer) { const n = { ...bes, leer }; if (!leer) delete n.leer; put('ereignisse', n); const i = S.ereignisse.findIndex(e => e.id === bes.id); if (i >= 0) S.ereignisse[i] = n; }
-// Alarme abgleichen: künftige anlegen, hinfällige löschen. Vergangene nie neu anlegen (sonst doppelte Pushes)
-function ckAlarmeSync(infos, nur) {
-  const soll = new Map();
-  for (const i of infos) for (const r of ckRegeln(i)) soll.set(i.bes.id + '_' + r.id, { id: i.bes.id + '_' + r.id, um: r.um, titel: r.titel, text: r.text, url: `./#/tier/${i.t.id}/checkliste` });
-  for (const a of [...S.alarme]) if ((!nur || a.id.startsWith(nur + '_')) && !soll.has(a.id)) { del('alarme', a.id); S.alarme = S.alarme.filter(x => x.id !== a.id); }
-  for (const a of soll.values()) { if (a.um <= Date.now()) continue; const e = S.alarme.find(x => x.id === a.id); if (e && e.um === a.um && e.titel === a.titel && e.text === a.text) continue; put('alarme', a); S.alarme = S.alarme.filter(x => x.id !== a.id).concat(a); }
-}
-let ckSyncT = 0;
-function ckSyncAlle() {
-  if (Date.now() - ckSyncT < 30e3 || !['tiere', 'ereignisse', 'checklisten', 'alarme', 'set'].every(c => S.loaded[c]) || (mode === 'firebase' && !['tiere', 'ereignisse', 'checklisten', 'alarme'].every(c => S.server[c]))) return;
-  ckSyncT = Date.now(); ckAlarmeSync(ckAlle());
-}
+// Aufräumen: 1.37.0 legte Alarme für Pushes ab, Warnungen erscheinen jetzt nur noch in der App
+function ckAlarmeWeg() { if (S.alarme.length) { const a = S.alarme; S.alarme = []; a.forEach(x => del('alarme', x.id)); } }
 // Geburt über das Plus-Menü erfasst: Schritt "Gekalbert" nachführen (Uhrzeit nur, wenn in der Checkliste angetippt)
 function ckGeburt(v) {
   setTimeout(() => {
@@ -1777,7 +1760,7 @@ function vSettings() {
   <button class="btn pri block" type="submit" style="margin-top:6px">Einstellungen speichern</button>
   </form>
   <div class="form" style="gap:8px;margin-top:8px">
-  ${grp('push', 'Benachrichtigungen', localStorage.getItem('hb-push') ? 'auf diesem Gerät aktiv' : 'aus', `<p class="small muted" style="margin:0">Täglich am Morgen eine Push-Nachricht mit den Terminen: Abkalbung (7 Tage, 1 Tag vorher, am Tag), Brunst, Brunstkontrolle, Absetzfrist, Labiola-Pendenzen und Schnitttermine, Alp. Dazu Alarme der Abkalbe-Checkliste rund um die Uhr (über den CowCatcher-Laptop). iPhone: nur über das Homescreen-Icon.</p><button class="btn ${localStorage.getItem('hb-push') ? '' : 'pri'}" data-act="push">${localStorage.getItem('hb-push') ? 'Push erneuern' : 'Push auf diesem Gerät aktivieren'}</button>`)}
+  ${grp('push', 'Benachrichtigungen', localStorage.getItem('hb-push') ? 'auf diesem Gerät aktiv' : 'aus', `<p class="small muted" style="margin:0">Täglich am Morgen eine Push-Nachricht mit den Terminen: Abkalbung (7 Tage, 1 Tag vorher, am Tag), Brunst, Brunstkontrolle, Absetzfrist, Labiola-Pendenzen und Schnitttermine, Alp. iPhone: nur über das Homescreen-Icon.</p><button class="btn ${localStorage.getItem('hb-push') ? '' : 'pri'}" data-act="push">${localStorage.getItem('hb-push') ? 'Push erneuern' : 'Push auf diesem Gerät aktivieren'}</button>`)}
   ${grp('daten', 'Daten & Konto', mode === 'firebase' && USER ? USER.email : 'nur dieses Gerät', `<p class="small muted" style="margin:0">Speicherort: <b>${mode === 'firebase' ? 'Firebase (synchronisiert)' : 'nur dieses Gerät'}</b> · Version ${VERSION}</p><div class="btns"><button class="btn" data-act="backup">Backup herunterladen</button><label class="btn">Datei einlesen (Backup/Import)<input type="file" accept="application/json" data-act="restore" class="hidden"></label><label class="btn">Behandlungen-Import (Excel)<input type="file" accept=".xlsx,.xls,.csv" data-act="behimport" class="hidden"></label><label class="btn">TVD-Import (Excel)<input type="file" accept=".xlsx,.xls,.csv" data-act="tvdimport" class="hidden"></label>${mode === 'firebase' ? '<button class="btn" data-act="logout">Abmelden</button>' : ''}</div>`)}
   </div>`;
 }
@@ -2731,7 +2714,7 @@ async function agroLaden() {
   } catch (e) { console.warn('agrometeo', e); } // Fallback: Hintergrund-Job (GitHub) lädt täglich
   agroLaeuft = false;
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sensorenLaden(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { sensorenLaden(); schedule(); } });
 document.addEventListener('change', e => {
   const ta = e.target.closest && e.target.closest('[data-ausbnotiz]'); if (!ta) return;
   const box = ta.closest('[data-ausbk]'), snap = ta.closest('[data-ausbsnap]'); if (!box || !snap) return;
@@ -2941,7 +2924,7 @@ let TAG_AKT = today();
 setInterval(() => {
   const t = today();
   if (t !== TAG_AKT) { if (UI.kalMonat === TAG_AKT.slice(0, 7)) UI.kalMonat = t.slice(0, 7); if (UI.kalTag && UI.kalTag < t.slice(0, 7)) UI.kalTag = ''; TAG_AKT = t; schedule(); }
-  if (/^#\/tier\/[^/]+\/checkliste/.test(location.hash) && document.visibilityState === 'visible') schedule();
+  if (/^(#\/start|#?$|#\/tier\/[^/]+\/checkliste)/.test(location.hash) && document.visibilityState === 'visible') schedule();
   if (document.body.classList.contains('dash-fix') && document.visibilityState === 'visible') { sensorenLaden(); schedule(); }
 }, 60e3);
 if ('serviceWorker' in navigator) { navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => { }); navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.nav) { const h = e.data.nav.split('#')[1]; if (h !== undefined && location.hash !== '#' + h) location.hash = h; else render(); } }); }
