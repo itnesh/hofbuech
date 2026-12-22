@@ -654,3 +654,4 @@ video#mvid{cursor:pointer}
 .ck-dauer span{flex:1}.ck-dauer b{font-weight:600;white-space:nowrap}.ck-dauer.jetzt{color:var(--blue,#1D4F91)}.ck-dauer.lang{color:var(--red)}
 .ck-dauer + .ck-row{border-top:0}
 .ck-ok{color:var(--green);font-weight:650}
+.bk-band{cursor:default}.bk-band span{white-space:normal}.bk-b{display:flex;gap:8px;margin-top:7px}.bk-b .chip{min-height:44px;flex:1;justify-content:center}

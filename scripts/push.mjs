@@ -24,6 +24,7 @@ const aktiv = t => (!t.zugang || t.zugang <= today) && (!t.geburt || t.geburt <=
 const evOf = (id, typ) => ev.filter(e => e.tierId === id && e.typ === typ).sort((a, b) => a.datum < b.datum ? -1 : 1);
 const name = t => t.name || t.ohrmarke || '?';
 const msgs = [];
+let ziel = './#/kalender';
 const hit = (d, offsets, text) => { for (const o of offsets) if (diff(today, d) === o) { msgs.push(o === 0 ? text : `${text} (in ${o} T., ${fmt(d)})`); return; } };
 
 for (const t of tiere.filter(aktiv)) {
@@ -32,7 +33,8 @@ for (const t of tiere.filter(aktiv)) {
   const bes = evOf(t.id, 'besamung').filter(e => e.datum <= today && (!cal || e.datum > cal.datum)).pop();
   if (bes && !bes.leer) {
     hit(addDays(bes.datum, set.tragzeit), [7, 1, 0], `Gepl. Abkalbung: ${name(t)}`);
-    hit(addDays(bes.datum, 21), [0], `Brunstkontrolle: ${name(t)} (21 T. nach Besamung)`);
+    // nur solange weder Brunst- noch Trächtigkeitskontrolle erfasst ist; Antwort über das Band auf der Startseite
+    if (![...evOf(t.id, 'brunstkontrolle'), ...evOf(t.id, 'tkontrolle')].some(e => e.datum > bes.datum)) { const n0 = msgs.length; hit(addDays(bes.datum, 21), [2, 0], `Brunstkontrolle ${name(t)}: wieder brünstig?`); if (msgs.length > n0) ziel = './#/start'; }
   } else {
     const br = [...evOf(t.id, 'brunst'), ...evOf(t.id, 'brunstkontrolle').filter(e => e.resultat === 'bruenstig')].sort((a, b) => a.datum < b.datum ? -1 : 1).filter(e => !cal || e.datum > cal.datum).pop();
     if (br) { let nx = addDays(br.datum, 21); while (nx < today) nx = addDays(nx, 21); hit(nx, [1, 0], `Gepl. Brunst: ${name(t)}`); }
@@ -69,7 +71,7 @@ const title = msgs.length === 1 ? 'Hofpuls' : `Hofpuls: ${msgs.length} Termine`;
 const body = msgs.join('\n');
 for (const g of geraete) {
   try {
-    await admin.messaging().send({ token: g.token, data: { title, body, url: './#/kalender', tag: 'tag-' + today }, webpush: { headers: { Urgency: 'high', TTL: '43200' } } });
+    await admin.messaging().send({ token: g.token, data: { title, body, url: ziel, tag: 'tag-' + today }, webpush: { headers: { Urgency: 'high', TTL: '43200' } } });
     console.log('gesendet'); detail(g.id);
   } catch (e) {
     console.log('Fehler', e.code); detail(g.id);
