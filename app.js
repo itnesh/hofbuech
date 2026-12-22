@@ -1,5 +1,5 @@
 // hofbuech - Hof-App (PWA). Daten lokal oder in Firestore (hoefe/{schluessel}/...).
-const VERSION = '1.39.0';
+const VERSION = '1.40.0';
 const DSK = () => window.matchMedia('(min-width:1100px)').matches; // Browser-Layout (Laptop/Monitor), Smartphone unverändert
 
 /* ---------- Helfer ---------- */
@@ -760,6 +760,7 @@ const CK = [
 ];
 // Übliche Dauer zwischen den Geburtsschritten in Stunden, Kuh / Rind (Swissgenetics, Mutterkuh Schweiz, top agrar; Teile bis Kalb daraus abgeleitet)
 const CK_DAUER = { absondern: ['blase', [6, 16], [6, 16]], blase: ['teile', [1, 2], [2, 3]], teile: ['gekalbert', [0, 1], [1, 2]] };
+const CK_KETTE = ['absondern', 'blase', 'teile', 'gekalbert'];
 const ckS = k => CK.find(x => x.k === k);
 const jetztZ = () => { const d = new Date(); return `${iso(d)}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 const zMs = z => z && z.length > 10 ? new Date(z).getTime() : null;
@@ -837,13 +838,13 @@ function ckAktiv(i) {
   if (ckFertig(i) || !aktiv(i.t)) return false;
   const g = i.s.gekalbert;
   if (g) return !g.auto && !g.skip && diff(g.z.slice(0, 10), today()) <= 14 && i.steps.some(x => !i.s[x.k] && !x.opt && ['k', 'm'].includes(x.p));
-  return today() >= addDays(i.termin, -21) && diff(i.termin, today()) <= 40 || !!i.s.blase || !!i.s.absondern;
+  return today() >= addDays(i.termin, -21) && diff(i.termin, today()) <= 40 || CK_KETTE.some(k => i.s[k] && !i.s[k].skip);
 }
 const ckAlle = () => aktiveTiere().filter(t => t.geschlecht === 'w').map(t => { const b = ckAktuell(t); return b ? ckInfo(t, b) : null; }).filter(Boolean);
 function ckNext(i) {
   if (ckFertig(i)) return null;
   const s = i.s, ph = s.gekalbert ? ['k', 'm'] : s.blase || s.teile || s.absondern ? ['g'] : ['t', 'v', 'g'];
-  const o = i.steps.filter(x => ph.includes(x.p) && !s[x.k] && !x.opt);
+  const o = i.steps.filter(x => ph.includes(x.p) && !s[x.k] && !x.opt && !ckVorbei(i, x.k));
   if (s.gekalbert) { const v = x => { const z = ckSoll(i, x); return z ? z.ms || new Date(z.d + 'T07:00').getTime() : 9e15; }; o.sort((a, b) => v(a) - v(b)); }
   else if (today() >= addDays(i.termin, -21)) return o.find(x => x.p !== 't') || o[0] || null;
   return o[0] || null;
@@ -851,7 +852,7 @@ function ckNext(i) {
 // eigene Tragzeit der Kuh aus früheren Paaren Besamung/Abkalbung
 function ckTragzeit(t) { const a = besOf(t.id).map(b => { const c = ckCal(b); return c ? diff(b.datum, c.datum) : 0; }).filter(d => d >= 265 && d <= 305); return a.length ? { n: a.length, d: Math.round(a.reduce((x, y) => x + y, 0) / a.length) } : null; }
 function ckPrognose(i) {
-  const s = i.s, T = [];
+  const s = Object.fromEntries(Object.entries(i.s).filter(([, v]) => !v.skip)), T = [];
   if (ckFertig(i)) return null;
   if (s.gekalbert) return null;
   if (s.teile && s.teile.w === 'hinten') return ['red', 'Hinterendlage: Tierarzt anrufen', 'Hier früher eingreifen als bei Vorderendlage.'];
@@ -872,23 +873,53 @@ function ckTel() {
   return `<div class="ck-tels">${b(s.taTel, `${s.taName || 'Tierarzt'} anrufen`, 'pri')}${b(s.taNotfall, 'Notfallnummer', '')}</div>`;
 }
 function ckZeile(i, x) {
-  const v = i.s[x.k], z = v ? null : ckSoll(i, x), rot = !v && z && !x.opt && (z.ms ? z.ms < Date.now() : z.d < today()) && !(x.p === 'v' && z.d >= addDays(today(), -14)) && x.p !== 't';
+  const v = i.s[x.k], z = v ? null : ckSoll(i, x), erw = ckErwartet(i, x.k), rot = erw ? erw.bis < Date.now() : !v && z && !x.opt && (z.ms ? z.ms < Date.now() : z.d < today()) && !(x.p === 'v' && z.d >= addDays(today(), -14)) && x.p !== 't';
   const wl = v && v.w && x.o ? (x.o.find(o => o[0] === v.w) || [])[1] : '';
-  const rechts = v ? (v.skip ? 'übersprungen' : zTxt(v.z)) : z ? (z.ms ? (z.ms > Date.now() ? 'bis ' : 'seit ') + zTxt(ckMsZ(z.ms)).replace('heute ', '') : (z.d > today() || x.bis ? (x.bis ? 'bis ' : 'ab ') : '') + (z.d === today() ? 'heute' : fmtS(z.d))) : '';
+  const rechts = v ? (v.skip ? 'übersprungen' : zTxt(v.z)) : erw ? ckErwTxt(erw) : z ? (z.ms ? (z.ms > Date.now() ? 'bis ' : 'seit ') + zTxt(ckMsZ(z.ms)).replace('heute ', '') : (z.d > today() || x.bis ? (x.bis ? 'bis ' : 'ab ') : '') + (z.d === today() ? 'heute' : fmtS(z.d))) : '';
   let sub = [wl, v && v.n].filter(Boolean).join(' · ') || (v ? '' : x.h || '');
   if (x.k === 'gekalbert' && v && !i.cal) sub = 'Kalb noch nicht erfasst, antippen';
   if (x.k === 'gekalbert' && v && v.auto) sub = 'Aus der Abkalbung übernommen';
   const an = v && !v.skip;
   return `<div class="ck-row ${an ? 'ok' : ''} ${v && v.skip ? 'skip' : ''} ${rot ? 'rot' : ''}"><button type="button" class="chk ${an ? 'on' : ''}" data-act="ck" data-b="${i.bes.id}" data-k="${x.k}" ${x.auto ? 'disabled' : ''} aria-label="${esc(x.l)} erfassen"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button><button type="button" class="ck-t" data-act="ckdet" data-b="${i.bes.id}" data-k="${x.k}" ${x.auto ? 'disabled' : ''}><b>${esc(x.l)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</button><span class="ck-z">${esc(rechts)}</span></div>`;
 }
+// nächster nicht übersprungener Geburtsschritt nach k mit üblicher Dauer (über übersprungene Schritte summiert)
+function ckNach(i, k) {
+  let von = 0, bis = 0;
+  for (let c = CK_DAUER[k]; c; c = CK_DAUER[c[0]]) {
+    const d = i.rind ? c[2] : c[1]; von += d[0]; bis += d[1];
+    if (!(i.s[c[0]] && i.s[c[0]].skip)) return { k: c[0], von, bis };
+  }
+  return null;
+}
+// erwartetes Zeitfenster eines offenen Geburtsschritts, ab dem letzten erfassten Schritt gerechnet
+const ckVorbei = (i, k) => CK_KETTE.includes(k) && CK_KETTE.slice(CK_KETTE.indexOf(k) + 1).some(q => i.s[q] && !i.s[q].skip);
+function ckErwartet(i, k) {
+  if (i.s[k] || i.s.gekalbert || ckVorbei(i, k)) return null;
+  let start = null; for (const q of CK_KETTE) { if (q === k) break; if (i.s[q] && !i.s[q].skip && zMs(i.s[q].z)) start = q; }
+  if (!start || start === 'teile' && i.s.teile.w === 'hinten') return null;
+  let von = 0, bis = 0; for (let q = start; q !== k;) { const n = ckNach(i, q); if (!n) return null; von += n.von; bis += n.bis; q = n.k; }
+  const t0 = zMs(i.s[start].z); return { von: t0 + von * 3600e3, bis: t0 + bis * 3600e3 };
+}
+function ckErwTxt(e) {
+  const f = ms => { const z = ckMsZ(Math.round(ms / 3e5) * 3e5); return z.slice(11); }, tag = ms => ckMsZ(ms).slice(0, 10);
+  const pre = tag(e.von) === today() ? '' : tag(e.von) === addDays(today(), 1) ? 'morgen ' : fmtS(tag(e.von)) + ' ';
+  return e.von < Date.now() ? `bis ca. ${tag(e.bis) === today() ? '' : tag(e.bis) === addDays(today(), 1) ? 'morgen ' : fmtS(tag(e.bis)) + ' '}${f(e.bis)}` : `ca. ${pre}${f(e.von)}-${f(e.bis)}`;
+}
 // gestrichelte Verbindung zwischen zwei Geburtsschritten: übliche Dauer, dazu laufende oder effektive Zeit
 function ckDauer(i, x) {
-  const c = CK_DAUER[x.k]; if (!c) return '';
-  const [von, bis] = i.rind ? c[2] : c[1], ms = k => i.s[k] && !i.s[k].skip ? zMs(i.s[k].z) : null, a = ms(x.k), b = ms(c[0]);
-  const ende = b || (i.s[c[0]] || i.s.gekalbert ? null : Date.now()), min = a && ende && ende >= a ? Math.floor((ende - a) / 60e3) : null, lang = min !== null && min > bis * 60;
+  if (!CK_DAUER[x.k]) return '';
+  const n = ckNach(i, x.k), sk = i.s[x.k] && i.s[x.k].skip;
+  if (sk || !n) return '<div class="ck-dauer kurz"><i></i></div>';
+  const ms = k => i.s[k] && !i.s[k].skip ? zMs(i.s[k].z) : null, a = ms(x.k), b = ms(n.k);
+  const ende = b || (i.s[n.k] || i.s.gekalbert ? null : Date.now()), min = a && ende && ende >= a ? Math.floor((ende - a) / 60e3) : null, lang = min !== null && min > n.bis * 60;
   const ist = min === null ? '' : `${b ? 'dauerte' : 'läuft seit'} ${minTxt(min)}`;
   const hinten = x.k === 'teile' && i.s.teile && i.s.teile.w === 'hinten' && !b;
-  return `<div class="ck-dauer ${lang || hinten ? 'lang' : min !== null && !b ? 'jetzt' : ''}"><i></i><span>${hinten ? 'Hinterendlage: Tierarzt' : `normal ${von ? von + '-' + bis : 'bis ' + bis} h`}</span>${ist ? `<b>${ist}</b>` : ''}</div>`;
+  return `<div class="ck-dauer ${lang || hinten ? 'lang' : min !== null && !b ? 'jetzt' : ''}"><i></i><span>${hinten ? 'Hinterendlage: Tierarzt' : `normal ${n.von ? n.von + '-' + n.bis : 'bis ' + n.bis} h`}</span>${ist ? `<b>${ist}</b>` : ''}</div>`;
+}
+// später Schritt erfasst: frühere offene Geburtsschritte gelten als übersprungen (nicht beobachtet)
+function ckKette(bes, k) {
+  const n = CK_KETTE.indexOf(k); if (n < 1) return;
+  const s = ckInfo(tierById(bes.tierId), bes).s; CK_KETTE.slice(0, n).forEach(q => { if (!s[q]) ckSpeichern(bes, q, { skip: true, z: jetztZ() }); });
 }
 const ckMsZ = ms => { const d = new Date(ms); return `${iso(d)}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 function vCheck(t, bid) {
@@ -903,7 +934,7 @@ function vCheck(t, bid) {
   ${fertig ? `<div class="note green ck-fertig"><b>✓ Erledigt</b><br>${esc(fertig)}${bes.leer ? '. Nächste Brunst beobachten und neu besamen.' : ''}</div>` : ''}
   ${rot.map(r => `<div class="note ck-rot"><b>${esc(r.titel.split(': ').slice(1).join(': '))}</b><br>${esc(r.text)}</div>`).join('')}
   ${pr ? `<div class="note ${pr[0] === 'red' ? 'ck-rot' : pr[0] === 'warn' ? '' : pr[0]}"><b>${esc(pr[1])}</b>${pr[2] ? `<br>${esc(pr[2])}` : ''}${pr[0] === 'warn' ? '<br>Fällt in die Alpzeit.' : ''}</div>` : ''}
-  ${nx && jung ? `<div class="card ck-next"><span class="small muted">Nächster Schritt${wt && wt.d && wt.d > today() ? ' · ab ' + fmt(wt.d) : ''}</span><b>${esc(nx.l)}</b>${nx.h ? `<span class="small muted">${esc(nx.h)}</span>` : ''}${spaet ? '' : `<button type="button" class="btn pri block" data-act="ck" data-b="${bes.id}" data-k="${nx.k}">Jetzt erfassen</button>`}</div>` : ''}
+  ${nx && jung ? `<div class="card ck-next"><span class="small muted">Nächster Schritt${wt && wt.d && wt.d > today() ? ' · ab ' + fmt(wt.d) : ''}</span><b>${esc(nx.l)}</b>${nx.h ? `<span class="small muted">${esc(nx.h)}</span>` : ''}${(e => e ? `<span class="small ck-erw">Erwartet ${esc(ckErwTxt(e))}</span>` : '')(ckErwartet(i, nx.k))}${spaet ? '' : `<button type="button" class="btn pri block" data-act="ck" data-b="${bes.id}" data-k="${nx.k}">Jetzt erfassen</button>${nx.k === 'gekalbert' ? '' : `<button type="button" class="ck-skip" data-act="ckskip" data-b="${bes.id}" data-k="${nx.k}">Überspringen</button>`}`}</div>` : ''}
   ${fertig ? '' : ckTel()}
   ${CK_PH.map(([p, l]) => { const L = i.steps.filter(x => x.p === p); if (!L.length) return ''; const n = L.filter(x => i.s[x.k]).length, o = offen(p); return `<div class="ck-ph"><button type="button" class="ck-ph-h" data-act="ckph" data-v="${bes.id + p}" data-o="${o ? 1 : ''}" aria-expanded="${o}"><b>${l}</b><span class="muted small">${n} / ${L.length}</span><i class="${o ? 'auf' : ''}">›</i></button>${o ? L.map(x => ckZeile(i, x) + ckDauer(i, x)).join('') : ''}</div>`; }).join('')}
   ${!fertig && i.cal ? `<button type="button" class="btn block" data-act="ckzu" data-b="${bes.id}" style="margin-top:10px">Checkliste abschliessen</button>` : i.doc.fertig ? `<button type="button" class="btn block" data-act="ckauf" data-b="${bes.id}" style="margin-top:10px">Wieder öffnen</button>` : ''}
@@ -919,8 +950,8 @@ function bkBand() {
 }
 function ckBand() {
   return bkBand() + ckAlle().filter(ckAktiv).map(i => {
-    const rot = ckRot(i), nx = ckNext(i), pr = ckPrognose(i), n = i.t.name || i.t.ohrmarke, g = i.s.gekalbert;
-    return { r: rot.length ? 0 : i.s.blase && !g ? 1 : g ? 2 : 3, d: i.termin, h: `<a class="band ${rot.length ? '' : i.s.blase && !g ? 'blue' : 'green'}" href="#/tier/${i.t.id}/checkliste"><b>${esc(rot.length ? rot[rot.length - 1].titel : g ? `${n}: gekalbert ${zTxt(g.z)}` : `${n}: ${pr ? pr[1] : ''}`)}</b><span>${nx ? 'Nächster Schritt: ' + esc(nx.l) : 'Checkliste'}</span></a>` };
+    const rot = ckRot(i), nx = ckNext(i), pr = ckPrognose(i), n = i.t.name || i.t.ohrmarke, g = i.s.gekalbert, lauf = ['blase', 'teile'].some(k => i.s[k] && !i.s[k].skip);
+    return { r: rot.length ? 0 : lauf && !g ? 1 : g ? 2 : 3, d: i.termin, h: `<a class="band ${rot.length ? '' : lauf && !g ? 'blue' : 'green'}" href="#/tier/${i.t.id}/checkliste"><b>${esc(rot.length ? rot[rot.length - 1].titel : g ? `${n}: gekalbert ${zTxt(g.z)}` : `${n}: ${pr ? pr[1] : ''}`)}</b><span>${nx ? 'Nächster Schritt: ' + esc(nx.l) : 'Checkliste'}</span></a>` };
   }).sort((a, b) => a.r - b.r || (a.d < b.d ? -1 : 1)).map(x => x.h).join('');
 }
 const ckEv = o => { const n = put('ereignisse', o), i = S.ereignisse.findIndex(e => e.id === n.id); if (i >= 0) S.ereignisse[i] = n; else S.ereignisse.push(n); return n; };
@@ -952,7 +983,7 @@ function ckGeburt(v) {
     const b = besOf(v.tierId).filter(e => e.datum < v.datum).pop(); if (!b || b.leer) return;
     const d = S.checklisten.find(x => x.id === b.id);
     if (d && d.schritte && d.schritte.gekalbert || diff(v.datum, today()) > 10) return;
-    ckSpeichern(b, 'gekalbert', { z: v.datum }); toast('Checkliste: Uhrzeit bei "Gekalbert" ergänzen');
+    ckSpeichern(b, 'gekalbert', { z: v.datum }); ckKette(b, 'gekalbert'); toast('Checkliste: Uhrzeit bei "Gekalbert" ergänzen');
   }, 300);
 }
 const ckKalb = i => i.cal && i.cal.kalbId ? tierById(i.cal.kalbId) : null;
@@ -960,7 +991,7 @@ function ckTap(bid, k) {
   const bes = S.ereignisse.find(e => e.id === bid), x = ckS(k); if (!bes || !x) return;
   const t = tierById(bes.tierId), i = ckInfo(t, bes);
   if (i.s[k] || (x.o && !x.sofort)) return ckDetail(bid, k);
-  ckSpeichern(bes, k, { z: jetztZ() });
+  ckSpeichern(bes, k, { z: jetztZ() }); ckKette(bes, k);
   if (x.o) return ckDetail(bid, k);
   if (k === 'gekalbert' && !i.cal) return openForm('geburt', null, { tier: t.id });
   if (k === 'eisen') { ckBeh(i); return; }
