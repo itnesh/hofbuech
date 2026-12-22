@@ -657,3 +657,4 @@ video#mvid{cursor:pointer}
 .bk-band{cursor:default}.bk-band span{white-space:normal}.bk-b{display:flex;gap:8px;margin-top:7px}.bk-b .chip{min-height:44px;flex:1;justify-content:center}
 .ck-dauer.kurz{min-height:18px}.ck-erw{color:var(--blue);font-weight:600}
 .ck-skip{border:0;background:none;color:var(--muted);font-size:13px;font-weight:600;min-height:44px;cursor:pointer;margin-bottom:-8px}
+.tk-t{border-top:1px solid rgba(29,79,145,.15);padding-top:7px;margin-top:7px}.tk-t .bk-b{margin-top:5px}.tk-tel{margin-top:10px;font-size:13.5px}

@@ -23,6 +23,7 @@ if (set.alpVon === '06-15' && set.alpBis === '09-15') { set.alpVon = '05-25'; se
 const aktiv = t => (!t.zugang || t.zugang <= today) && (!t.geburt || t.geburt <= today) && (!t.abgang || t.abgang > today);
 const evOf = (id, typ) => ev.filter(e => e.tierId === id && e.typ === typ).sort((a, b) => a.datum < b.datum ? -1 : 1);
 const name = t => t.name || t.ohrmarke || '?';
+const chk = await load('checklisten');
 const msgs = [];
 let ziel = './#/kalender';
 const hit = (d, offsets, text) => { for (const o of offsets) if (diff(today, d) === o) { msgs.push(o === 0 ? text : `${text} (in ${o} T., ${fmt(d)})`); return; } };
@@ -35,6 +36,16 @@ for (const t of tiere.filter(aktiv)) {
     hit(addDays(bes.datum, set.tragzeit), [7, 1, 0], `Gepl. Abkalbung: ${name(t)}`);
     // nur solange weder Brunst- noch Trächtigkeitskontrolle erfasst ist; Antwort über das Band auf der Startseite
     if (![...evOf(t.id, 'brunstkontrolle'), ...evOf(t.id, 'tkontrolle')].some(e => e.datum > bes.datum)) { const n0 = msgs.length; hit(addDays(bes.datum, 21), [2, 0], `Brunstkontrolle ${name(t)}: wieder brünstig?`); if (msgs.length > n0) ziel = './#/start'; }
+    const st = (chk.find(c => c.id === bes.id) || {}).schritte || {}, da = k => st[k] && !st[k].skip;
+    if (!['absondern', 'blase', 'teile', 'gekalbert'].some(da)) {
+      const rind = !evOf(t.id, 'abkalbung').length && t.gekalbert !== 'ja', w = rind ? 6 : 3;
+      if (addDays(bes.datum, +set.tragzeit + 10) === today) { msgs.push(`${name(t)}: 10 Tage über Termin, Tierarzt beiziehen`); ziel = './#/start'; }
+      if (da('euter') && addDays(st.euter.z.slice(0, 10), w * 7) === today) { msgs.push(`${name(t)}: ${w} Wochen seit Aufeutern, Tierarzt beiziehen`); ziel = './#/start'; }
+    }
+    // Trächtigkeitskontrolle: Tag 28, nach "unsicher" 14 Tage später
+    const alt = ((chk.find(c => c.id === bes.id) || {}).schritte || {}).us, tk = evOf(t.id, 'tkontrolle').filter(e => e.datum > bes.datum).pop() || (alt && { datum: (alt.z || '').slice(0, 10), resultat: alt.skip ? 'skip' : alt.w });
+    const faellig = !tk ? addDays(bes.datum, 28) : tk.resultat === 'unsicher' ? addDays(tk.datum, 14) : null;
+    if (faellig === today) { msgs.push(`Trächtigkeitskontrolle fällig: ${name(t)}`); ziel = './#/start'; }
   } else {
     const br = [...evOf(t.id, 'brunst'), ...evOf(t.id, 'brunstkontrolle').filter(e => e.resultat === 'bruenstig')].sort((a, b) => a.datum < b.datum ? -1 : 1).filter(e => !cal || e.datum > cal.datum).pop();
     if (br) { let nx = addDays(br.datum, 21); while (nx < today) nx = addDays(nx, 21); hit(nx, [1, 0], `Gepl. Brunst: ${name(t)}`); }
