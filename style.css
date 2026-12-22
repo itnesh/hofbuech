@@ -649,3 +649,8 @@ video#mvid{cursor:pointer}
 .ck-t b{font-size:14px;font-weight:600}.ck-t small{font-size:11.5px;color:var(--muted);line-height:1.35}
 .ck-z{font-size:12px;color:var(--muted);white-space:nowrap;text-align:right}.ck-row.ok .ck-z{color:var(--green);font-weight:600}.ck-row.rot .ck-z{color:var(--red);font-weight:650}.ck-row.skip{opacity:.55}
 .ck-seite{max-width:720px}
+.ck-dauer{display:flex;align-items:center;gap:6px;padding:0 14px 0 8px;min-height:44px;font-size:12px;color:var(--muted)}
+.ck-dauer i{width:44px;align-self:stretch;flex:0 0 auto;background:linear-gradient(currentColor 55%,transparent 0) center/2px 8px repeat-y}
+.ck-dauer span{flex:1}.ck-dauer b{font-weight:600;white-space:nowrap}.ck-dauer.jetzt{color:var(--blue,#1D4F91)}.ck-dauer.lang{color:var(--red)}
+.ck-dauer + .ck-row{border-top:0}
+.ck-ok{color:var(--green);font-weight:650}

@@ -34,7 +34,7 @@ for (const t of tiere.filter(aktiv)) {
     hit(addDays(bes.datum, set.tragzeit), [7, 1, 0], `Gepl. Abkalbung: ${name(t)}`);
     hit(addDays(bes.datum, 21), [0], `Brunstkontrolle: ${name(t)} (21 T. nach Besamung)`);
   } else {
-    const br = evOf(t.id, 'brunst').filter(e => !cal || e.datum > cal.datum).pop();
+    const br = [...evOf(t.id, 'brunst'), ...evOf(t.id, 'brunstkontrolle').filter(e => e.resultat === 'bruenstig')].sort((a, b) => a.datum < b.datum ? -1 : 1).filter(e => !cal || e.datum > cal.datum).pop();
     if (br) { let nx = addDays(br.datum, 21); while (nx < today) nx = addDays(nx, 21); hit(nx, [1, 0], `Gepl. Brunst: ${name(t)}`); }
   }
 }
