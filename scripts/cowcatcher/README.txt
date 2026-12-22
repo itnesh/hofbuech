@@ -10,6 +10,7 @@ Log              ..\logs\hofbuech_waechter.log
 Dienst           CowCatcherHofbuech (sc query CowCatcherHofbuech)
 fressgitter.py   Fressgitter Kamera 3: alle 15 Min. Gitter zu/offen (Kuehe links, Kaelber rechts), Ampel in Hofpuls antippen = sofort -> hofbuech sensoren/fressgitter
                  Push, wenn ein Gitter > 2 h zu ist, danach alle 30 Min. (waechter.json: "fressgitter": {"alarm_h":2, "alarm_wdh_min":30, "rtsp":"...", "gitter":{...}})
+abkalbung.py     Alarme der Abkalbe-Checkliste aus Hofpuls (alarme/) als Push, alle 20 s
 modelle\         yolo11s.onnx (Tiere zaehlen, CPU)
 fressgitter_ref\ Referenzbilder der Hebel (FRESSGITTER_REF_ZU.bat / FRESSGITTER_REF_OFFEN.bat, je Tag und Nacht)
 Test Fressgitter FRESSGITTER_TEST.bat (sendet nichts, zeigt fressgitter_test.jpg mit Feldern und erkannten Tieren)

@@ -1,5 +1,5 @@
 // hofbuech - Hof-App (PWA). Daten lokal oder in Firestore (hoefe/{schluessel}/...).
-const VERSION = '1.36.0';
+const VERSION = '1.37.0';
 const DSK = () => window.matchMedia('(min-width:1100px)').matches; // Browser-Layout (Laptop/Monitor), Smartphone unverändert
 
 /* ---------- Helfer ---------- */
@@ -59,12 +59,13 @@ const DEF = {
   alpVon: '05-25', alpBis: '10-05', puffer: 14, unbesamtAb: 16, baldTage: 30, lat: 47.5425, lon: 8.1356,
   parzellen: [], gruende: ['Winter / Vegetation', 'Zu nass', 'Kein Futter', 'Geburt', 'Eingriff am Tier', 'Kälte', 'Sturm'],
   medikamente: [], startHeu: 0, startSilo: 0, startStroh: 0,
-  betrieb: 'Matthias Erdin, Bannhalde 126, 5272 Gansingen', tvd: '164240.7'
+  betrieb: 'Matthias Erdin, Bannhalde 126, 5272 Gansingen', tvd: '164240.7',
+  taName: 'TRIVET', taTel: '062 865 50 28', taNotfall: '0848 30 20 10'
 };
 
 /* ---------- Datenhaltung ---------- */
-const COLLS = ['tiere', 'ereignisse', 'behandlungen', 'auslauf', 'feld', 'parzellen', 'labiola', 'aufgaben', 'lprotokoll', 'meldungen', 'notizen', 'sensoren'];
-const S = { loaded: {}, dokumente: [], tiere: [], ereignisse: [], behandlungen: [], auslauf: [], feld: [], parzellen: [], labiola: [], aufgaben: [], lprotokoll: [], meldungen: [], notizen: [], sensoren: [], set: { ...DEF } };
+const COLLS = ['tiere', 'ereignisse', 'behandlungen', 'auslauf', 'feld', 'parzellen', 'labiola', 'aufgaben', 'lprotokoll', 'meldungen', 'notizen', 'sensoren', 'checklisten', 'alarme'];
+const S = { loaded: {}, server: {}, checklisten: [], alarme: [], dokumente: [], tiere: [], ereignisse: [], behandlungen: [], auslauf: [], feld: [], parzellen: [], labiola: [], aufgaben: [], lprotokoll: [], meldungen: [], notizen: [], sensoren: [], set: { ...DEF } };
 let W = null; // writer
 let mode = 'local';
 const HOF = window.HB_HOF || 'bannhalde';
@@ -119,7 +120,7 @@ async function initFirebase(cfg) {
   catch (e) { db = F.getFirestore(app); }
   const ref = c => F.collection(db, 'hoefe', HOF, c);
   COLLS.forEach(c => F.onSnapshot(ref(c), { includeMetadataChanges: true }, snap => {
-    S[c] = snap.docs.map(d => ({ ...d.data(), id: d.id })); S.loaded[c] = true; if (c === 'auslauf') S[c] = S[c].map(a => a.typ === 'Stall' ? { ...a, typ: 'Laufhof' } : a); if (!snap.metadata.fromCache && lastErr) { lastErr = null; }
+    S[c] = snap.docs.map(d => ({ ...d.data(), id: d.id })); S.loaded[c] = true; if (!snap.metadata.fromCache) S.server[c] = true; if (c === 'auslauf') S[c] = S[c].map(a => a.typ === 'Stall' ? { ...a, typ: 'Laufhof' } : a); if (!snap.metadata.fromCache && lastErr) { lastErr = null; }
     setSync(snap.metadata.fromCache ? 'off' : 'ok', snap.metadata.fromCache ? 'Offline - wird später synchronisiert' : 'Synchronisiert');
     schedule();
   }, showErr));
@@ -161,7 +162,7 @@ function lakt(t, d = today()) {
   if (m !== null && m < S.set.laktAbMonate) return null;
   const cal = evOf(t.id, 'abkalbung').filter(e => e.datum <= d).pop();
   const bes = evOf(t.id, 'besamung').filter(e => e.datum <= d && (!cal || e.datum > cal.datum)).pop();
-  if (bes) return { status: 'Besamt', bes, cal, erwartet: addDays(bes.datum, S.set.tragzeit) };
+  if (bes && !bes.leer) return { status: 'Besamt', bes, cal, erwartet: addDays(bes.datum, S.set.tragzeit) };
   if (cal && diff(cal.datum, d) <= S.set.abgekalbtTage) return { status: 'Abgekalbt', cal };
   return { status: 'Unbesamt', cal };
 }
@@ -198,8 +199,10 @@ function agenda(tage = 150) {
     if (!l) continue;
     if (l.status === 'Besamt') {
       it.push({ d: l.erwartet, k: 'Gepl. Abkalbung', n, alp: inAlp(l.erwartet), id: t.id, c: inAlp(l.erwartet) ? 'red' : 'green', cat: 'abkalbung' });
-      const k = addDays(l.bes.datum, 21); if (k >= addDays(d, -2)) it.push({ d: k, k: 'Brunstkontrolle', n, id: t.id, c: 'blue', cat: 'zucht' });
+      const ci = ckInfo(t, l.bes); for (const r of ckRegeln(ci)) if (r.id === 'us') it.push({ d: ckMsZ(r.um).slice(0, 10), k: 'Ultraschall', n, link: `#/tier/${t.id}/checkliste`, c: 'blue', cat: 'zucht' });
+      const k = addDays(l.bes.datum, 21); if (!ci.s.brunstk && k >= addDays(d, -2)) it.push({ d: k, k: 'Brunstkontrolle', n, id: t.id, c: 'blue', cat: 'zucht' });
     } else {
+      const cb = ckAktuell(t); if (cb) for (const r of ckRegeln(ckInfo(t, cb))) if (/^tag/.test(r.id)) it.push({ d: ckMsZ(r.um).slice(0, 10), k: 'Kontrolle', n, s: r.text, link: `#/tier/${t.id}/checkliste`, c: 'green', cat: 'abkalbung' });
       const br = evOf(t.id, 'brunst').filter(e => !l.cal || e.datum > l.cal.datum).pop();
       if (br) { const t0 = br.zeit ? new Date(`${br.datum}T${br.zeit}`) : pd(br.datum), off = { vor: 12, nach: -12 }[br.phase] || 0, st = iso(new Date(t0.getTime() + off * 3600e3)); let nx = addDays(st, 21); while (addDays(nx, 1) < d) nx = addDays(nx, 21); const wt = x => `${['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'][pd(x).getDay()]} ${+x.slice(8, 10)}.${+x.slice(5, 7)}.`; it.push({ d: nx, k: 'Gepl. Brunst', n, s: `${wt(nx)} - ${wt(addDays(nx, 1))}`, verbot: imVerbot(nx), id: t.id, c: imVerbot(nx) ? 'red' : 'blue', cat: 'zucht' }); }
     }
@@ -282,7 +285,7 @@ const UI = { tierFilter: { kat: '', lakt: '', q: '', sort: 'alter', abg: false }
 function render() {
   if (mode === 'firebase' && !USER) return;
   fgWarteCheck();
-  feldMigration(); auslaufBereinigen(); lagerKorrektur(); behFreiKorr(); labiolaSeed(); setTimeout(ausbArchivieren, 0); if (!SENS.zuletzt) setTimeout(() => sensorenLaden(), 0);
+  feldMigration(); auslaufBereinigen(); lagerKorrektur(); behFreiKorr(); labiolaSeed(); setTimeout(ausbArchivieren, 0); setTimeout(ckSyncAlle, 0); if (!SENS.zuletzt) setTimeout(() => sensorenLaden(), 0);
   if (document.querySelector('.sheet.show [data-dirty="1"]')) return; // Formular offen und bearbeitet: nicht neu zeichnen
   const h = location.hash.replace(/^#\/?/, '') || 'start';
   if (h === 'journale/schlachtpreise' && document.activeElement && document.activeElement.dataset.spr) return; // Rechner: Eingabe nicht unterbrechen
@@ -293,7 +296,7 @@ function render() {
   try {
     if (p[0] === 'start') { title = DSK() ? 'Dashboard' : 'Hofpuls'; html = vStart(); }
     else if (p[0] === 'tiere') { title = 'Tiere'; html = vTiere(); }
-    else if (p[0] === 'tier') { const t = tierById(p[1]); showBack = true; tab = 'tiere'; if (!t) { html = '<div class="empty">Tier nicht gefunden.</div>'; } else if (p[2] === 'laktation') { title = 'Laktationsplanung'; html = vLaktation(t); } else if (p[2] === 'nachkommen') { title = 'Nachkommen'; html = vNachkommen(t); } else if (p[2] === 'behandlungen') { title = 'Behandlungen'; html = vTierBeh(t); } else { title = t.name || t.ohrmarke; html = vTier(t); } }
+    else if (p[0] === 'tier') { const t = tierById(p[1]); showBack = true; tab = 'tiere'; if (!t) { html = '<div class="empty">Tier nicht gefunden.</div>'; } else if (p[2] === 'laktation') { title = 'Laktationsplanung'; html = vLaktation(t); } else if (p[2] === 'checkliste') { title = 'Checkliste'; html = vCheck(t, p[3]); } else if (p[2] === 'nachkommen') { title = 'Nachkommen'; html = vNachkommen(t); } else if (p[2] === 'behandlungen') { title = 'Behandlungen'; html = vTierBeh(t); } else { title = t.name || t.ohrmarke; html = vTier(t); } }
     else if (p[0] === 'journale') { title = 'Mehr'; if (p[1] !== undefined) UI.jTab = p[1]; html = vJournale(); }
     else if (p[0] === 'feld') { title = 'Mehr'; UI.jTab = 'lager'; tab = 'journale'; html = vJournale(); }
     else if (p[0] === 'labiola') { title = 'Labiola'; html = vLabiola(); }
@@ -455,8 +458,8 @@ function vStart() {
   const lateRow = late.length ? `<a class="row one" href="#/labiola"><i class="bar red"></i><div class="main"><span class="t1"><span class="hd">${late.length} Labiola-Pendenzen überfällig</span></span></div><small class="rt">›</small></a>` : '';
   const dem = `<div class="sec-t">Demnächst (60 Tage)</div>
   <div class="list">${lateRow}${ag.length ? agendaRows(ag) : '<div class="empty">Nichts geplant. Brunst und Besamung erfassen, dann erscheinen hier die nächsten Termine.</div>'}</div>`;
-  if (DSK()) return `${fgBand()}${wqBand()}${kam}${wetterZeile(true)}<div class="dsk-start"><div class="dsk-l">${herdeBanner()}${kpiBlock(k, false, L)}${dashCharts()}</div><div class="dsk-r">${startKal()}</div></div>`;
-  return `${wetterZeile()}${fgBand()}${wqBand()}${kam}${herdeBanner()}${kpiBlock(k, false, L)}
+  if (DSK()) return `${ckBand()}${fgBand()}${wqBand()}${kam}${wetterZeile(true)}<div class="dsk-start"><div class="dsk-l">${herdeBanner()}${kpiBlock(k, false, L)}${dashCharts()}</div><div class="dsk-r">${startKal()}</div></div>`;
+  return `${wetterZeile()}${ckBand()}${fgBand()}${wqBand()}${kam}${herdeBanner()}${kpiBlock(k, false, L)}
   ${dem}`;
 }
 // Startseite Browser: frei wählbare Diagramme (Einstellung je nach Jahreszeit)
@@ -703,7 +706,7 @@ function brunstCalc(v) {
 }
 function evLabel(e) {
   if (e.typ === 'abkalbung') { const k = e.kalbId ? tierById(e.kalbId) : null; const kn = k ? (k.geschlecht === 'm' ? '♂ ' : '♀ ') + (k.name || k.ohrmarke) : e.kalbName ? (e.kalbGeschlecht === 'm' ? '♂ ' : '♀ ') + e.kalbName : ''; return [e.totgeburt ? 'Abkalbung (Totgeburt)' : 'Abkalbung', [kn, e.verlauf, e.lage, e.groesse ? 'Kalb ' + e.groesse : '', e.notiz].filter(Boolean).join(' · ')]; }
-  if (e.typ === 'besamung') return ['Besamung', [e.stier, e.notiz].filter(Boolean).join(' · ')];
+  if (e.typ === 'besamung') return ['Besamung', [e.leer ? 'nicht tragend' : '', e.stier, e.notiz].filter(Boolean).join(' · ')];
   if (e.typ === 'brunst') return ['Brunst', [BR_PH_TXT[e.phase], e.zeit ? e.zeit + ' Uhr' : '', e.sicherheit, e.notiz].filter(Boolean).join(' · ')];
   return [e.typ, ''];
 }
@@ -715,10 +718,261 @@ function vLaktation(t) {
   if (cals.length > 1) { const zs = cals.slice(1).map((c, i) => diff(cals[i].datum, c.datum)); zkz = `<div class="card" style="margin-top:8px"><span class="muted small">Ø Zwischenkalbezeit</span><br><b>${Math.round(zs.reduce((a, b) => a + b, 0) / zs.length)} Tage</b></div>`; }
   return `<div class="sec-t">${esc(t.name || t.ohrmarke)}</div>
   ${l && l.status === 'Besamt' ? `<div class="note ${inAlp(l.erwartet) ? '' : 'green'}">Erwartete Abkalbung <b>${fmt(l.erwartet)}</b> (besamt ${fmt(l.bes.datum)}, ${S.set.tragzeit} T.)${inAlp(l.erwartet) ? '<br><b>Fällt in die Alpzeit.</b>' : ''}</div>` : l ? `<div class="note blue">Status: ${l.status}${imVerbot(today()) ? '<br>Heute im Besamungsverbot (Abkalbung würde in Alpzeit fallen).' : ''}</div>` : ''}
+  ${(b => { if (!b) return ''; const i = ckInfo(t, b), n = i.steps.filter(x => i.s[x.k]).length; return `<div class="btnlist" style="margin-top:8px"><a class="btnrow" href="#/tier/${t.id}/checkliste"><span>Abkalbe-Checkliste</span><span class="muted">${n} / ${i.steps.length} ›</span></a></div>`; })(ckAktuell(t))}
   ${zkz}
   <div style="height:10px"></div>
   <div class="list">${ev.length ? ev.map(e => { const [a, b] = evLabel(e); return `<button type="button" class="row${e.id === UI.hlEv ? ' hl-ev' : ''}" data-act="edit" data-c="ereignisse" data-id="${e.id}"><div class="main"><span class="t">${a}</span><span class="s">${esc(b)}</span></div><span class="r">${fmt(e.datum)}</span></button>${e.typ === 'brunst' ? meldStrip(meldOf(e)) : ''}`; }).join('') : '<div class="empty">Keine Meldungen.</div>'}</div>`;
 }
+/* ---------- Abkalbe-Checkliste (Besamung bis 10 Tage nach dem Abkalben) ---------- */
+// checklisten/<besamungId>: { tierId, schritte: { <key>: { z: 'JJJJ-MM-TTTHH:MM', w: Resultat, n: Notiz, skip } }, temp: [{ z, w }] }
+// alarme/<besId>_<regel>: { um (ms), titel, text, url }. Der CowCatcher-Laptop schickt fällige Alarme als Push und löscht sie (scripts/cowcatcher/abkalbung.py).
+// Richtwerte: Swissmilk / UFA-Revue 9/2019 (Phasen, Vitalität Kalb, Nachgeburt ca. 8 h, 1 h ohne Fortschritt = Tierarzt), Mutterkuh Schweiz (4 l Kolostrum in 6-12 h), LK OÖ (Temperaturabfall)
+const CK_PH = [['t', 'Trächtigkeit'], ['v', 'Vorbereitung'], ['g', 'Geburt'], ['k', 'Kalb'], ['m', 'Kuh']];
+const CK = [
+  { k: 'bes', p: 't', l: 'Besamung', auto: true },
+  { k: 'brunstk', p: 't', l: 'Brunstkontrolle', bT: 21, h: 'Tag 21: zeigt sie wieder Brunst?', o: [['ruhig', 'keine Brunst'], ['bruenstig', 'wieder brünstig']] },
+  { k: 'us', p: 't', l: 'Ultraschall', bT: 28, h: 'Trächtigkeitskontrolle, ab Tag 28', o: [['tragend', 'tragend'], ['unsicher', 'unsicher'], ['leer', 'leer']] },
+  { k: 'platz', p: 'v', l: 'Abkalbeplatz bereit', vT: -7, h: 'Sauber eingestreut, Stricke, Handschuhe, Jod' },
+  { k: 'euter', p: 'v', l: 'Aufeutern', vT: -21, h: 'Beginnt 2-3 Wochen vorher' },
+  { k: 'becken', p: 'v', l: 'Becken eingefallen', vT: -7, h: 'Beide Bänder ganz locker: steht kurz bevor' },
+  { k: 'temp', p: 'v', l: 'Temperatur', vT: -7, opt: true, mess: true, h: 'Immer zur gleichen Zeit messen. 0.5-1 °C tiefer: Geburt in 12-36 h' },
+  { k: 'absondern', p: 'g', l: 'Sondert sich ab, unruhig', h: 'Schwanz abgehalten, legt sich hin und steht auf' },
+  { k: 'blase', p: 'g', l: 'Fruchtblase geplatzt', h: 'Startet den Geburts-Timer' },
+  { k: 'teile', p: 'g', l: 'Teile sichtbar', h: 'Klauen, Maul. Lage prüfen', o: [['vorne', 'Vorderbeine + Maul'], ['hinten', 'Hinterbeine'], ['unklar', 'unklar']], sofort: true },
+  { k: 'hilfe', p: 'g', l: 'Geburtshilfe / Tierarzt', opt: true, h: 'Nur falls nötig', o: [['selbst', 'selbst geholfen'], ['tierarzt', 'Tierarzt']], sofort: true },
+  { k: 'gekalbert', p: 'g', l: 'Gekalbert', h: 'Zeit wird sofort gesetzt, danach Kalb erfassen' },
+  { k: 'atmet', p: 'k', l: 'Atmet, Kopf oben', nM: 3, h: 'Kopf oben nach ca. 3 Min.' },
+  { k: 'steht', p: 'k', l: 'Steht', nM: 90, h: 'Normal nach 60-90 Min.' },
+  { k: 'trinkt', p: 'k', l: 'Trinkt', nM: 240, h: 'Ziel: 4 l Kolostrum in 6-12 h' },
+  { k: 'nabel0', p: 'k', l: 'Nabelkontrolle', nM: 60, h: 'Nur mit sauberen Handschuhen, wenig anfassen' },
+  { k: 'eisen', p: 'k', l: 'Eisen / Selen', nM: 1440, h: 'Produkt und Dosis gemäss Tierarzt' },
+  { k: 'nabel2', p: 'k', l: 'Nabel Tag 2', nT: 2, h: 'Dick, warm, feucht oder schmerzhaft: Tierarzt' },
+  { k: 'nabel5', p: 'k', l: 'Nabel Tag 5', nT: 5 },
+  { k: 'nabel10', p: 'k', l: 'Nabel Tag 10', nT: 10 },
+  { k: 'tvd', p: 'k', l: 'Ohrmarken + TVD-Meldung', nT: 3, h: 'Meldefrist 30 Tage' },
+  { k: 'kuh0', p: 'm', l: 'Steht, frisst, nimmt Kalb an', nM: 120 },
+  { k: 'nachgeburt', p: 'm', l: 'Nachgeburt abgegangen', nM: 480, h: 'Normal innert ca. 8 h, nicht daran ziehen' },
+  { k: 'kuh1', p: 'm', l: 'Euter + Zustand Tag 1', nT: 1 },
+  { k: 'kuh3', p: 'm', l: 'Euter + Zustand Tag 3', nT: 3 },
+  { k: 'kuh10', p: 'm', l: 'Euter + Zustand Tag 10', nT: 10 }
+];
+const ckS = k => CK.find(x => x.k === k);
+const jetztZ = () => { const d = new Date(); return `${iso(d)}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+const zMs = z => z && z.length > 10 ? new Date(z).getTime() : null;
+const zTxt = z => !z ? '' : `${z.slice(0, 10) === today() ? 'heute' : fmtS(z.slice(0, 10))}${z.length > 10 ? ' ' + z.slice(11, 16) : ''}`;
+const minTxt = m => m >= 2880 ? `${Math.floor(m / 1440)} T.` : m >= 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')} h` : `${m} min`;
+const besOf = id => evOf(id, 'besamung');
+const ckAktuell = t => besOf(t.id).filter(e => e.datum <= today()).pop();
+// Abkalbung, die zu dieser Besamung gehört (vor der nächsten Besamung)
+function ckCal(bes) { const nx = besOf(bes.tierId).find(e => e.datum > bes.datum); return evOf(bes.tierId, 'abkalbung').find(e => e.datum > bes.datum && (!nx || e.datum <= nx.datum)) || null; }
+function ckInfo(t, bes) {
+  const doc = S.checklisten.find(x => x.id === bes.id) || { id: bes.id, tierId: t.id, schritte: {} };
+  const s = { ...(doc.schritte || {}) }, cal = ckCal(bes);
+  s.bes = { z: bes.datum, auto: true };
+  if (cal && !s.gekalbert) s.gekalbert = { z: cal.datum, auto: true };
+  const rind = !evOf(t.id, 'abkalbung').some(e => e.datum <= bes.datum) && t.gekalbert !== 'ja';
+  const tot = !!(cal && cal.totgeburt);
+  const weg = x => tot && x.p === 'k' && x.k !== 'tvd';
+  return { t, bes, doc, s, cal, rind, tot, termin: addDays(bes.datum, S.set.tragzeit), temp: doc.temp || [], done: k => !!s[k], steps: CK.filter(x => !weg(x)) };
+}
+// geplanter Zeitpunkt eines Schritts: { d: Datum } oder { ms }
+function ckSoll(i, x) {
+  if (x.bT) return { d: addDays(i.bes.datum, x.bT) };
+  if (x.vT) return { d: addDays(i.termin, x.vT) };
+  const g = i.s.gekalbert; if (!g || g.skip) return null;
+  if (x.nT) return { d: addDays(g.z.slice(0, 10), x.nT) };
+  const ms = zMs(g.z); return x.nM ? (ms ? { ms: ms + x.nM * 60e3 } : { d: g.z.slice(0, 10) }) : null;
+}
+// Alarmregeln: nur Regeln, deren Voraussetzung erfüllt und deren Schritt noch offen ist
+function ckRegeln(i) {
+  const R = [], s = i.s, n = i.t.name || i.t.ohrmarke || '?', off = k => !s[k];
+  const ms = k => s[k] && !s[k].skip ? zMs(s[k].z) : null, um7 = d => new Date(d + 'T07:00').getTime();
+  const add = (id, um, titel, text, rot) => { if (um) R.push({ id, um, titel: `${n}: ${titel}`, text, rot }); };
+  if (i.bes.leer) return R;
+  if (off('gekalbert')) {
+    if (off('us')) add('us', um7(addDays(i.bes.datum, 28)), 'Ultraschall fällig', 'Trächtigkeitskontrolle ist ab heute möglich (Tag 28).');
+    if (off('platz')) add('platz', um7(addDays(i.termin, -7)), 'Abkalbung in 7 Tagen', 'Abkalbeplatz vorbereiten, Euter und Becken beobachten.');
+    const b = ms('blase'), te = ms('teile');
+    if (te) {
+      const hi = s.teile.w === 'hinten';
+      add('teile1', te + (hi ? 15 : 60) * 60e3, hi ? 'Hinterendlage, noch kein Kalb' : '1 h Teile sichtbar, noch kein Kalb', 'Jetzt kontrollieren. Kein Fortschritt: Tierarzt anrufen.', true);
+    } else if (b) {
+      add('blase1', b + (i.rind ? 120 : 60) * 60e3, `${i.rind ? 2 : 1} h seit Fruchtblase, nichts sichtbar`, 'Jetzt kontrollieren. Kein Fortschritt: Tierarzt anrufen.', true);
+      add('blase2', b + (i.rind ? 180 : 120) * 60e3, `${i.rind ? 3 : 2} h seit Fruchtblase, nichts sichtbar`, 'Tierarzt anrufen.', true);
+    }
+    return R;
+  }
+  if (s.gekalbert.auto || s.gekalbert.skip) return R; // alte Abkalbungen ohne Checkliste: keine Alarme
+  const g = ms('gekalbert'), gd = s.gekalbert.z.slice(0, 10);
+  if (g) {
+    if (!i.tot && off('steht') && off('trinkt')) add('steht', g + 120 * 60e3, 'Kalb steht nach 2 h nicht', 'Kalb kontrollieren, bei Schwäche Tierarzt anrufen.', true);
+    if (!i.tot && off('trinkt')) { add('trinkt1', g + 240 * 60e3, 'Kalb hat nach 4 h nicht getrunken', 'Ans Euter führen oder Kolostrum geben.', true); add('trinkt2', g + 360 * 60e3, 'Kalb hat nach 6 h nicht getrunken', 'Kolostrum geben, Tierarzt anrufen.', true); }
+    if (off('nachgeburt')) add('nachgeburt', g + 720 * 60e3, 'Nachgeburt nach 12 h nicht abgegangen', 'Nicht ziehen. Tierarzt anrufen.', true);
+  }
+  for (const d of [1, 2, 3, 5, 10]) { const o = i.steps.filter(x => x.nT === d && off(x.k)); if (o.length) add('tag' + d, um7(addDays(gd, d)), `Kontrolle Tag ${d}`, o.map(x => x.l).join(', ')); }
+  if (off('tvd')) add('tvd', um7(addDays(gd, 25)), 'TVD-Meldung fehlt', 'Meldefrist 30 Tage läuft in 5 Tagen ab.', true);
+  return R;
+}
+const ckRot = i => ckRegeln(i).filter(r => r.rot && r.um <= Date.now());
+// läuft gerade etwas? 21 Tage vor Termin bis Tag 10 nach dem Abkalben
+function ckAktiv(i) {
+  if (i.bes.leer || !aktiv(i.t)) return false;
+  const g = i.s.gekalbert;
+  if (g) return !g.auto && !g.skip && diff(g.z.slice(0, 10), today()) <= 14 && i.steps.some(x => !i.s[x.k] && !x.opt && ['k', 'm'].includes(x.p));
+  return today() >= addDays(i.termin, -21) && diff(i.termin, today()) <= 40 || !!i.s.blase || !!i.s.absondern;
+}
+const ckAlle = () => aktiveTiere().filter(t => t.geschlecht === 'w').map(t => { const b = ckAktuell(t); return b ? ckInfo(t, b) : null; }).filter(Boolean);
+function ckNext(i) {
+  if (i.bes.leer) return null;
+  const s = i.s, ph = s.gekalbert ? ['k', 'm'] : s.blase || s.teile || s.absondern ? ['g'] : ['t', 'v', 'g'];
+  const o = i.steps.filter(x => ph.includes(x.p) && !s[x.k] && !x.opt);
+  if (s.gekalbert) { const v = x => { const z = ckSoll(i, x); return z ? z.ms || new Date(z.d + 'T07:00').getTime() : 9e15; }; o.sort((a, b) => v(a) - v(b)); }
+  else if (today() >= addDays(i.termin, -21)) return o.find(x => x.p !== 't') || o[0] || null;
+  return o[0] || null;
+}
+// eigene Tragzeit der Kuh aus früheren Paaren Besamung/Abkalbung
+function ckTragzeit(t) { const a = besOf(t.id).map(b => { const c = ckCal(b); return c ? diff(b.datum, c.datum) : 0; }).filter(d => d >= 265 && d <= 305); return a.length ? { n: a.length, d: Math.round(a.reduce((x, y) => x + y, 0) / a.length) } : null; }
+function ckAbfall(i) { const a = [...i.temp].sort((x, y) => x.z < y.z ? -1 : 1), l = a[a.length - 1]; if (a.length < 2) return null; const v = a.slice(0, -1).filter(x => diff(x.z.slice(0, 10), l.z.slice(0, 10)) <= 3); if (!v.length) return null; const d = Math.round((Math.max(...v.map(x => x.w)) - l.w) * 10) / 10; return d >= 0.5 ? { d, z: l.z } : null; }
+function ckPrognose(i) {
+  const s = i.s, T = [];
+  if (i.bes.leer) return ['blue', 'Nicht tragend', 'Nächste Brunst beobachten und neu besamen.'];
+  if (s.gekalbert) return null;
+  if (s.teile && s.teile.w === 'hinten') return ['red', 'Hinterendlage: Tierarzt anrufen', 'Hier früher eingreifen als bei Vorderendlage.'];
+  const seit = k => zMs(s[k] && s[k].z) ? minTxt(Math.max(0, Math.floor((Date.now() - zMs(s[k].z)) / 60e3))) : '';
+  if (s.teile || s.blase) return ['blue', 'Geburt läuft' + (seit(s.blase ? 'blase' : 'teile') ? ' seit ' + seit(s.blase ? 'blase' : 'teile') : ''), i.rind ? 'Erstes Kalb: dauert länger als bei Kühen. Ruhe lassen, regelmässig kontrollieren.' : 'Ruhe lassen, regelmässig kontrollieren.'];
+  const f = ckAbfall(i);
+  if (s.absondern) return ['blue', 'Geburt wahrscheinlich innert 24 h', 'Sie sondert sich ab. Öffnungsphase dauert 6-16 h.'];
+  if (f) { const a = zMs(f.z); return ['blue', `Geburt wahrscheinlich ${fmtDT(new Date(a + 12 * 3600e3))} - ${fmtDT(new Date(a + 36 * 3600e3))}`, `Temperatur ${f.d} °C gefallen.`]; }
+  if (s.becken) return ['blue', 'Geburt steht kurz bevor', 'Becken eingefallen. Alle paar Stunden kontrollieren.'];
+  const r = diff(today(), i.termin), e = ckTragzeit(i.t);
+  if (e && e.d !== num(S.set.tragzeit)) T.push(`Ihre eigene Tragzeit: Ø ${e.d} Tage (${e.n}x), also ca. ${fmt(addDays(i.bes.datum, e.d))}.`);
+  if (s.euter) T.push('Euter bereits aufgezogen.');
+  if (s.us && s.us.w === 'tragend') T.push('Ultraschall: tragend.');
+  return [inAlp(i.termin) ? 'warn' : 'green', `Abkalbung ca. ${fmt(i.termin)} (${r >= 0 ? 'in ' + r : 'seit ' + -r} T.)`, T.join(' ') + (r < -7 ? ' Über dem Termin: mit dem Tierarzt absprechen.' : '')];
+}
+function ckTel() {
+  const s = S.set, c = v => String(v || '').replace(/[^\d+]/g, ''), ic = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A15 15 0 0 1 4 5a1 1 0 0 1 1-1z"/></svg>';
+  const b = (nr, l, cls) => c(nr) ? `<a class="btn ck-tel ${cls}" href="tel:${c(nr)}">${ic}<span><b>${esc(l)}</b><small>${esc(nr)}</small></span></a>` : '';
+  return `<div class="ck-tels">${b(s.taTel, `${s.taName || 'Tierarzt'} anrufen`, 'pri')}${b(s.taNotfall, 'Notfallnummer', '')}</div>`;
+}
+function ckAlarmStatus() {
+  const x = S.sensoren.find(a => a.id === 'alarme'), ok = x && Date.now() - (x.aktualisiert || 0) < 45 * 60e3, push = localStorage.getItem('hb-push');
+  if (!push) return '<div class="note small ck-al">Handy-Alarme: Push ist auf diesem Gerät aus. <a href="#/einstellungen">Einschalten</a></div>';
+  return ok ? '<p class="small muted ck-al">Handy-Alarme aktiv</p>' : '<div class="note small ck-al">Handy-Alarme laufen nicht: CowCatcher-Laptop meldet sich nicht. Warnungen erscheinen nur in der App.</div>';
+}
+function ckZeile(i, x) {
+  const v = i.s[x.k], z = v ? null : ckSoll(i, x), rot = !v && z && !x.opt && (z.ms ? z.ms < Date.now() : z.d < today()) && !(x.p === 'v' && z.d >= addDays(today(), -14)) && x.p !== 't';
+  const wl = v && v.w && x.o ? (x.o.find(o => o[0] === v.w) || [])[1] : '';
+  const letzte = x.mess && i.temp.length ? i.temp[i.temp.length - 1] : null;
+  const rechts = v ? (v.skip ? 'übersprungen' : zTxt(v.z)) : letzte ? zTxt(letzte.z) : z ? (z.ms ? (z.ms > Date.now() ? 'bis ' : 'seit ') + zTxt(ckMsZ(z.ms)).replace('heute ', '') : (z.d > today() ? 'ab ' : '') + (z.d === today() ? 'heute' : fmtS(z.d))) : '';
+  let sub = [wl, letzte ? i.temp.slice(-3).map(q => String(q.w).replace('.', ',') + ' °C').join(' > ') : '', v && v.n].filter(Boolean).join(' · ') || (v ? '' : x.h || '');
+  if (x.k === 'gekalbert' && v && !i.cal) sub = 'Kalb noch nicht erfasst, antippen';
+  if (x.k === 'gekalbert' && v && v.auto) sub = 'Aus der Abkalbung übernommen';
+  const an = v && !v.skip || letzte;
+  return `<div class="ck-row ${an ? 'ok' : ''} ${v && v.skip ? 'skip' : ''} ${rot ? 'rot' : ''}"><button type="button" class="chk ${an ? 'on' : ''}" data-act="ck" data-b="${i.bes.id}" data-k="${x.k}" ${x.auto ? 'disabled' : ''} aria-label="${esc(x.l)} erfassen"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button><button type="button" class="ck-t" data-act="ckdet" data-b="${i.bes.id}" data-k="${x.k}" ${x.auto ? 'disabled' : ''}><b>${esc(x.l)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</button><span class="ck-z">${esc(rechts)}</span></div>`;
+}
+const ckMsZ = ms => { const d = new Date(ms); return `${iso(d)}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+function vCheck(t, bid) {
+  const bes = bid ? S.ereignisse.find(e => e.id === bid && e.tierId === t.id) : ckAktuell(t);
+  if (!bes) return '<div class="empty">Keine Besamung erfasst. Die Checkliste startet mit der Besamung.</div>';
+  const i = ckInfo(t, bes), nx = ckNext(i), pr = ckPrognose(i), rot = ckRot(i), jung = !i.s.gekalbert || !i.s.gekalbert.auto;
+  const phA = i.s.gekalbert ? ['k', 'm'] : nx ? [nx.p] : [];
+  const offen = p => UI.ckOpen && UI.ckOpen[bes.id + p] !== undefined ? UI.ckOpen[bes.id + p] : phA.includes(p);
+  const wt = nx && ckSoll(i, nx), spaet = nx && !['t'].includes(nx.p) ? false : wt && wt.d > today();
+  const alt = besOf(t.id).filter(e => e.id !== bes.id && S.checklisten.some(c => c.id === e.id)).reverse();
+  return `<div class="ck-seite"><div class="ck-kopf"><b>${esc(t.name || t.ohrmarke)}</b><span class="muted small">${i.rind ? 'Rind, erstes Kalb' : 'Kuh'} · besamt ${fmt(bes.datum)}${bes.stier ? ' · ' + esc(bes.stier) : ''}</span></div>
+  ${rot.map(r => `<div class="note ck-rot"><b>${esc(r.titel.split(': ').slice(1).join(': '))}</b><br>${esc(r.text)}</div>`).join('')}
+  ${pr ? `<div class="note ${pr[0] === 'red' ? 'ck-rot' : pr[0] === 'warn' ? '' : pr[0]}"><b>${esc(pr[1])}</b>${pr[2] ? `<br>${esc(pr[2])}` : ''}${pr[0] === 'warn' ? '<br>Fällt in die Alpzeit.' : ''}</div>` : ''}
+  ${nx && jung ? `<div class="card ck-next"><span class="small muted">Nächster Schritt${wt && wt.d && wt.d > today() ? ' · ab ' + fmt(wt.d) : ''}</span><b>${esc(nx.l)}</b>${nx.h ? `<span class="small muted">${esc(nx.h)}</span>` : ''}${spaet ? '' : `<button type="button" class="btn pri block" data-act="ck" data-b="${bes.id}" data-k="${nx.k}">Jetzt erfassen</button>`}</div>` : ''}
+  ${ckTel()}
+  ${ckAlarmStatus()}
+  ${CK_PH.map(([p, l]) => { const L = i.steps.filter(x => x.p === p); if (!L.length) return ''; const n = L.filter(x => i.s[x.k] || x.mess && i.temp.length).length, o = offen(p); return `<div class="ck-ph"><button type="button" class="ck-ph-h" data-act="ckph" data-v="${bes.id + p}" data-o="${o ? 1 : ''}" aria-expanded="${o}"><b>${l}</b><span class="muted small">${n} / ${L.length}</span><i class="${o ? 'auf' : ''}">›</i></button>${o ? L.map(x => ckZeile(i, x)).join('') : ''}</div>`; }).join('')}
+  ${bes.leer ? `<button type="button" class="btn block" data-act="ckleer" data-b="${bes.id}" style="margin-top:10px">"Leer" zurücksetzen</button>` : ''}
+  ${alt.length ? `<div class="sec-t">Frühere Checklisten</div><div class="btnlist">${alt.map(e => `<a class="btnrow" href="#/tier/${t.id}/checkliste/${e.id}"><span>Besamung ${fmt(e.datum)}</span><span class="muted">›</span></a>`).join('')}</div>` : ''}</div>`;
+}
+function ckBand() {
+  return ckAlle().filter(ckAktiv).map(i => {
+    const rot = ckRot(i), nx = ckNext(i), pr = ckPrognose(i), n = i.t.name || i.t.ohrmarke, g = i.s.gekalbert;
+    return { r: rot.length ? 0 : i.s.blase && !g ? 1 : g ? 2 : 3, d: i.termin, h: `<a class="band ${rot.length ? '' : i.s.blase && !g ? 'blue' : 'green'}" href="#/tier/${i.t.id}/checkliste"><b>${esc(rot.length ? rot[rot.length - 1].titel : g ? `${n}: gekalbert ${zTxt(g.z)}` : `${n}: ${pr ? pr[1] : ''}`)}</b><span>${nx ? 'Nächster Schritt: ' + esc(nx.l) : 'Checkliste'}</span></a>` };
+  }).sort((a, b) => a.r - b.r || (a.d < b.d ? -1 : 1)).map(x => x.h).join('');
+}
+function ckSpeichern(bes, k, v, extra) {
+  const d = S.checklisten.find(x => x.id === bes.id) || { id: bes.id, tierId: bes.tierId, schritte: {} }, s = { ...(d.schritte || {}) };
+  if (v) s[k] = v; else if (k) delete s[k];
+  const n = put('checklisten', { ...d, schritte: s, ...(extra || {}) });
+  const i = S.checklisten.findIndex(x => x.id === bes.id); if (i >= 0) S.checklisten[i] = n; else S.checklisten.push(n);
+  // Resultat "leer" / "wieder brünstig" beendet diese Trächtigkeit (Status Unbesamt)
+  if (k === 'us' || k === 'brunstk') { const us = s.us && s.us.w, leer = us ? us === 'leer' : !!(s.brunstk && s.brunstk.w === 'bruenstig'); if (!!bes.leer !== leer) ckLeer(bes, leer); }
+  const t = tierById(bes.tierId), b = S.ereignisse.find(e => e.id === bes.id) || bes; if (t) ckAlarmeSync([ckInfo(t, b)], bes.id);
+  schedule();
+}
+function ckLeer(bes, leer) { const n = { ...bes, leer }; if (!leer) delete n.leer; put('ereignisse', n); const i = S.ereignisse.findIndex(e => e.id === bes.id); if (i >= 0) S.ereignisse[i] = n; }
+// Alarme abgleichen: künftige anlegen, hinfällige löschen. Vergangene nie neu anlegen (sonst doppelte Pushes)
+function ckAlarmeSync(infos, nur) {
+  const soll = new Map();
+  for (const i of infos) for (const r of ckRegeln(i)) soll.set(i.bes.id + '_' + r.id, { id: i.bes.id + '_' + r.id, um: r.um, titel: r.titel, text: r.text, url: `./#/tier/${i.t.id}/checkliste` });
+  for (const a of [...S.alarme]) if ((!nur || a.id.startsWith(nur + '_')) && !soll.has(a.id)) { del('alarme', a.id); S.alarme = S.alarme.filter(x => x.id !== a.id); }
+  for (const a of soll.values()) { if (a.um <= Date.now()) continue; const e = S.alarme.find(x => x.id === a.id); if (e && e.um === a.um && e.titel === a.titel && e.text === a.text) continue; put('alarme', a); S.alarme = S.alarme.filter(x => x.id !== a.id).concat(a); }
+}
+let ckSyncT = 0;
+function ckSyncAlle() {
+  if (Date.now() - ckSyncT < 30e3 || !['tiere', 'ereignisse', 'checklisten', 'alarme', 'set'].every(c => S.loaded[c]) || (mode === 'firebase' && !['tiere', 'ereignisse', 'checklisten', 'alarme'].every(c => S.server[c]))) return;
+  ckSyncT = Date.now(); ckAlarmeSync(ckAlle());
+}
+// Geburt über das Plus-Menü erfasst: Schritt "Gekalbert" nachführen (Uhrzeit nur, wenn in der Checkliste angetippt)
+function ckGeburt(v) {
+  setTimeout(() => {
+    const b = besOf(v.tierId).filter(e => e.datum < v.datum).pop(); if (!b || b.leer) return;
+    const d = S.checklisten.find(x => x.id === b.id);
+    if (d && d.schritte && d.schritte.gekalbert || diff(v.datum, today()) > 10) return;
+    ckSpeichern(b, 'gekalbert', { z: v.datum }); toast('Checkliste: Uhrzeit bei "Gekalbert" ergänzen');
+  }, 300);
+}
+const ckKalb = i => i.cal && i.cal.kalbId ? tierById(i.cal.kalbId) : null;
+function ckTap(bid, k) {
+  const bes = S.ereignisse.find(e => e.id === bid), x = ckS(k); if (!bes || !x) return;
+  const t = tierById(bes.tierId), i = ckInfo(t, bes);
+  if (i.s[k] || x.mess || (x.o && !x.sofort)) return ckDetail(bid, k);
+  ckSpeichern(bes, k, { z: jetztZ() });
+  if (x.o) return ckDetail(bid, k);
+  if (k === 'gekalbert' && !i.cal) return openForm('geburt', null, { tier: t.id });
+  if (k === 'eisen') { ckBeh(i); return; }
+  toast(x.l + ' ' + jetztZ().slice(11));
+}
+function ckBeh(i) { const c = ckKalb(i); openForm('behandlung', null, { set: { tierIds: c ? [c.id] : [], grund: 'Eisen- / Selenversorgung Kalb' } }); }
+function ckDetail(bid, k) {
+  const bes = S.ereignisse.find(e => e.id === bid), x = ckS(k); if (!bes || !x) return;
+  const t = tierById(bes.tierId), i = ckInfo(t, bes), v = i.s[k];
+  const zeit = `<label class="fld"><span>Datum und Uhrzeit</span><input type="datetime-local" name="z" value="${esc(v && v.z ? (v.z.length > 10 ? v.z : v.z + 'T12:00') : jetztZ())}"></label>`;
+  if (x.mess) {
+    openSheet(x.l, `<form class="form"><p class="small muted" style="margin:0">${esc(x.h)}</p>${zeit}<label class="fld"><span>Temperatur (°C)</span><input name="w" inputmode="decimal" placeholder="38,6" autocomplete="off"></label></form>${i.temp.length ? `<div class="sec-t">Messungen</div><div class="list">${[...i.temp].reverse().map(q => `<div class="row"><div class="main"><span class="t">${String(q.w).replace('.', ',')} °C</span><span class="s">${zTxt(q.z)}</span></div><button type="button" class="chip" data-act="cktdel" data-b="${bid}" data-z="${q.z}">Löschen</button></div>`).join('')}</div>` : ''}`,
+      { onSave: () => { const f = $('.sheet form').elements, w = num(f.w.value); if (w < 35 || w > 43) { toast('Temperatur zwischen 35 und 43 °C eingeben'); return; } const a = [...i.temp, { z: f.z.value || jetztZ(), w }].sort((p, q) => p.z < q.z ? -1 : 1); ckSpeichern(bes, '', null, { temp: a }); closeSheet(); } });
+    return;
+  }
+  const opts = x.o ? `<div class="fld"><span>Resultat</span><div class="chips" data-ckw>${x.o.map(([a, l]) => `<button type="button" class="chip ${v && v.w === a ? 'on' : ''}" data-act="ckw" data-v="${a}">${esc(l)}</button>`).join('')}</div></div>` : '';
+  const zus = k === 'gekalbert' && v && !i.cal ? `<button type="button" class="btn pri block" data-act="form" data-f="geburt" data-tier="${t.id}">Kalb erfassen</button>` : k === 'eisen' ? `<button type="button" class="btn block" data-act="ckbeh" data-b="${bid}">Ins Behandlungsjournal</button>` : '';
+  openSheet(x.l, `<form class="form">${x.h ? `<p class="small muted" style="margin:0">${esc(x.h)}</p>` : ''}${opts}${zeit}<label class="fld"><span>Notiz</span><textarea name="n" rows="2">${esc(v && v.n || '')}</textarea></label>${zus}<div class="btns">${v && !v.auto ? `<button type="button" class="btn danger" data-act="ckweg" data-b="${bid}" data-k="${k}">Zurücksetzen</button>` : ''}${!v && k !== 'gekalbert' ? `<button type="button" class="btn" data-act="ckskip" data-b="${bid}" data-k="${k}">Überspringen</button>` : ''}</div></form>`,
+    { onSave: () => {
+      const f = $('.sheet form').elements, w = $('.sheet [data-ckw] .chip.on');
+      if (x.o && !x.sofort && !w) { toast('Resultat wählen'); return; }
+      if (!f.z.value) { toast('Datum und Uhrzeit eingeben'); return; }
+      if (f.z.value > jetztZ()) { toast('Zeitpunkt liegt in der Zukunft'); return; }
+      ckSpeichern(bes, k, { z: f.z.value, ...(w ? { w: w.dataset.v } : {}), ...(f.n.value.trim() ? { n: f.n.value.trim() } : {}) }); closeSheet();
+    } });
+}
+function ckKlick(a, el) {
+  const bes = el.dataset.b && S.ereignisse.find(e => e.id === el.dataset.b);
+  if (a === 'ck') ckTap(el.dataset.b, el.dataset.k);
+  else if (a === 'ckdet') ckDetail(el.dataset.b, el.dataset.k);
+  else if (a === 'ckw') { $$('.chip', el.parentElement).forEach(c => c.classList.toggle('on', c === el)); }
+  else if (a === 'ckph') { UI.ckOpen = { ...(UI.ckOpen || {}), [el.dataset.v]: !el.dataset.o }; render(); }
+  else if (a === 'ckweg') { ckSpeichern(bes, el.dataset.k, null); closeSheet(); }
+  else if (a === 'ckskip') { ckSpeichern(bes, el.dataset.k, { skip: true, z: jetztZ() }); closeSheet(); }
+  else if (a === 'ckbeh') ckBeh(ckInfo(tierById(bes.tierId), bes));
+  else if (a === 'cktdel') { const d = S.checklisten.find(x => x.id === bes.id); if (d) ckSpeichern(bes, '', null, { temp: (d.temp || []).filter(q => q.z !== el.dataset.z) }); closeSheet(); }
+  else if (a === 'ckleer') { const d = S.checklisten.find(x => x.id === bes.id), s = { ...(d && d.schritte || {}) }; ['us', 'brunstk'].forEach(k => { if (s[k] && ['leer', 'bruenstig'].includes(s[k].w)) delete s[k]; }); ckLeer(bes, false); ckSpeichern(S.ereignisse.find(e => e.id === bes.id), '', null, { schritte: s }); }
+}
+
 function vNachkommen(t) {
   const k = S.tiere.filter(x => x.mutterId === t.id).sort((a, b) => (a.geburt || '') < (b.geburt || '') ? 1 : -1);
   const ext = evOf(t.id, 'abkalbung').filter(e => !e.kalbId || !tierById(e.kalbId)).reverse();
@@ -1515,6 +1769,7 @@ function vSettings() {
   return `<form class="form" id="setform" style="margin-top:8px;gap:8px">
   ${grp('hof', 'Hof', s.hofname || '', fld('hofname', 'Hofname', s.hofname) + fld('betrieb', 'Betrieb (Kopf PDF)', s.betrieb) + fld('tvd', 'TVD-Nummer', s.tvd) + numf('lat', 'Wetter: Breitengrad', s.lat) + numf('lon', 'Wetter: Längengrad', s.lon))}
   ${grp('zucht', 'Zucht & Alp', `Tragzeit ${s.tragzeit} T. · Alp ${s.alpVon} bis ${s.alpBis}`, numf('tragzeit', 'Tragzeit (Tage)', s.tragzeit) + numf('kalbMonate', 'Kalb bis (Monate)', s.kalbMonate) + numf('laktAbMonate', 'Laktations-KPI ab (Monate)', s.laktAbMonate) + numf('abgekalbtTage', 'Status "Abgekalbt" während (Tage)', s.abgekalbtTage) + fld('alpVon', 'Alp von, Schätzung (MM-TT)', s.alpVon, 'placeholder="05-25"') + fld('alpBis', 'Alp bis, Schätzung (MM-TT)', s.alpBis, 'placeholder="10-05"') + numf('puffer', 'Puffer Besamungsverbot (Tage)', s.puffer))}
+  ${grp('tierarzt', 'Tierarzt', [s.taName, s.taTel].filter(Boolean).join(' · ') || 'keine Nummer', fld('taName', 'Name', s.taName) + fld('taTel', 'Telefon Grosstiere', s.taTel, 'type="tel"') + fld('taNotfall', 'Notfallnummer', s.taNotfall, 'type="tel"'))}
   ${grp('liste', 'Tierliste', `unbesamt ab ${s.unbesamtAb} Mt. · Abkalbung ${s.baldTage} T.`, numf('unbesamtAb', 'Unbesamt markieren ab (Monate)', s.unbesamtAb) + numf('baldTage', 'Abkalbung markieren (Tage vorher)', s.baldTage))}
   ${grp('listen', 'Auswahllisten', 'Gründe, Medikamente', ta('gruende', 'Gründe Stall / Laufhof', (s.gruende || []).join('\n')) + ta('medikamente', 'Medikamente (Name ; Absetzfrist Tage)', (s.medikamente || []).map(m => `${m.name} ; ${m.frist}`).join('\n'), 'Beispielpräparat ; 21'))}
   ${grp('lager', 'Lager', `Heu ${nf(num(s.startHeu))} · Silage ${nf(num(s.startSilo))} · Stroh ${nf(num(s.startStroh))}`, numf('startHeu', 'Startbestand Heuballen', s.startHeu) + numf('startSilo', 'Startbestand Silageballen', s.startSilo) + numf('startStroh', 'Startbestand Strohballen', s.startStroh))}
@@ -1522,7 +1777,7 @@ function vSettings() {
   <button class="btn pri block" type="submit" style="margin-top:6px">Einstellungen speichern</button>
   </form>
   <div class="form" style="gap:8px;margin-top:8px">
-  ${grp('push', 'Benachrichtigungen', localStorage.getItem('hb-push') ? 'auf diesem Gerät aktiv' : 'aus', `<p class="small muted" style="margin:0">Täglich am Morgen eine Push-Nachricht mit den Terminen: Abkalbung (7 Tage, 1 Tag vorher, am Tag), Brunst, Brunstkontrolle, Absetzfrist, Labiola-Pendenzen und Schnitttermine, Alp. iPhone: nur über das Homescreen-Icon.</p><button class="btn ${localStorage.getItem('hb-push') ? '' : 'pri'}" data-act="push">${localStorage.getItem('hb-push') ? 'Push erneuern' : 'Push auf diesem Gerät aktivieren'}</button>`)}
+  ${grp('push', 'Benachrichtigungen', localStorage.getItem('hb-push') ? 'auf diesem Gerät aktiv' : 'aus', `<p class="small muted" style="margin:0">Täglich am Morgen eine Push-Nachricht mit den Terminen: Abkalbung (7 Tage, 1 Tag vorher, am Tag), Brunst, Brunstkontrolle, Absetzfrist, Labiola-Pendenzen und Schnitttermine, Alp. Dazu Alarme der Abkalbe-Checkliste rund um die Uhr (über den CowCatcher-Laptop). iPhone: nur über das Homescreen-Icon.</p><button class="btn ${localStorage.getItem('hb-push') ? '' : 'pri'}" data-act="push">${localStorage.getItem('hb-push') ? 'Push erneuern' : 'Push auf diesem Gerät aktivieren'}</button>`)}
   ${grp('daten', 'Daten & Konto', mode === 'firebase' && USER ? USER.email : 'nur dieses Gerät', `<p class="small muted" style="margin:0">Speicherort: <b>${mode === 'firebase' ? 'Firebase (synchronisiert)' : 'nur dieses Gerät'}</b> · Version ${VERSION}</p><div class="btns"><button class="btn" data-act="backup">Backup herunterladen</button><label class="btn">Datei einlesen (Backup/Import)<input type="file" accept="application/json" data-act="restore" class="hidden"></label><label class="btn">Behandlungen-Import (Excel)<input type="file" accept=".xlsx,.xls,.csv" data-act="behimport" class="hidden"></label><label class="btn">TVD-Import (Excel)<input type="file" accept=".xlsx,.xls,.csv" data-act="tvdimport" class="hidden"></label>${mode === 'firebase' ? '<button class="btn" data-act="logout">Abmelden</button>' : ''}</div>`)}
   </div>`;
 }
@@ -1562,9 +1817,10 @@ const FORMS = {
     hint: 'Legt das Kalb als neues Tier an und erstellt den Abkalbe-Eintrag bei der Mutter. Bei Totgeburt wird nur die Abkalbung gespeichert und das Kalb unter Nachkommen gelistet, nicht in der Tierliste. TVD-Meldung nicht vergessen.',
     onTier(form, t) { if (!t || !t.rasse) return; const box = $('[data-tag="kalbRasse"]', form); let c = $$('.chip', box).find(x => x.dataset.v === t.rasse); $$('.chip', box).forEach(x => x.classList.remove('on')); if (c) c.classList.add('on'); else { const n = box.querySelector('input'); if (n) n.value = t.rasse; } },
     save(v) {
-      if (v.totgeburt) return put('ereignisse', { typ: 'abkalbung', tierId: v.tierId, datum: v.datum, verlauf: v.verlauf, lage: v.lage, groesse: v.groesse, totgeburt: true, kalbName: v.kalbName, kalbOhrmarke: v.kalbOhrmarke, kalbGeschlecht: v.kalbGeschlecht, notiz: v.notiz });
+      if (v.totgeburt) return put('ereignisse', { typ: 'abkalbung', tierId: v.tierId, datum: v.datum, verlauf: v.verlauf, lage: v.lage, groesse: v.groesse, totgeburt: true, kalbName: v.kalbName, kalbOhrmarke: v.kalbOhrmarke, kalbGeschlecht: v.kalbGeschlecht, notiz: v.notiz }), ckGeburt(v);
       const k = put('tiere', { name: v.kalbName, ohrmarke: v.kalbOhrmarke, geschlecht: v.kalbGeschlecht, geburt: v.datum, zugang: v.datum, mutterId: v.tierId, rasse: v.kalbRasse });
       put('ereignisse', { typ: 'abkalbung', tierId: v.tierId, datum: v.datum, verlauf: v.verlauf, lage: v.lage, groesse: v.groesse, kalbId: k.id, notiz: v.notiz });
+      ckGeburt(v);
     } },
   abkalbung: { t: 'Abkalbung', coll: 'ereignisse', fields: [
     { k: 'tierId', l: 'Mutter', t: 'tier', filter: t => t.geschlecht === 'w', hideEdit: true }, { k: 'datum', l: 'Datum', t: 'date' },
@@ -1750,6 +2006,7 @@ function openForm(key, rec = null, pre = {}) {
   def.fields.forEach(f => { v[f.k] = f.t === 'date' ? today() : f.t === 'tiere' ? (f.allDefault ? aktiveTiere().filter(t => !f.filter || f.filter(t)).map(t => t.id) : []) : (typeof f.def === 'function' ? f.def() : (f.def ?? '')); });
   if (rec) { Object.assign(v, rec); if (key === 'lobjekt' && v.szp) v.szp = `${v.szp.slice(3)}.${v.szp.slice(0, 2)}.`; if (key === 'aufgabe') ['faelligMT', 'abMT'].forEach(k => { if (v[k]) v[k] = `${v[k].slice(3)}.${v[k].slice(0, 2)}.`; }); if (key === 'parzelle') ['schnittAb', 'fruehBis', 'schnitt2Ab'].forEach(k => { if (v[k]) v[k] = `${v[k].slice(3)}.${v[k].slice(0, 2)}.`; }); if (def.multi && rec.tierId) v.tierIds = [rec.tierId]; }
   if (pre.tier) { if ('tierIds' in v) v.tierIds = [pre.tier]; if ('tierId' in v) v.tierId = pre.tier; }
+  if (pre.set) Object.assign(v, pre.set);
   if (key === 'tiere' || key === 'zugang') { if (!rec) { v.geburt = ''; v.zugang = ''; } }
   if (key === 'auslauf') { v.bis = ''; if (rec) { const nx = sortedAuslauf().find(a => a.datum > rec.datum); if (nx) v.bis = addDays(nx.datum, -1); } }
   const body = `${def.hint ? `<div class="note blue small" style="margin-bottom:14px">${def.hint}</div>` : ''}<form class="form" data-form>${def.fields.map(f => `<div data-fk="${f.k}">${fieldHtml(f, v)}</div>`).join('')}<div class="calc" data-calc></div>
@@ -2536,6 +2793,7 @@ document.addEventListener('click', e => {
     const snap = document.querySelector(`[data-ausbsnap="${f.id}"]`); if (snap) { snap.outerHTML = ausbSnapHtml(nf2); if (v === 'del') { const d = document.querySelector(`[data-ausbsnap="${f.id}"] [data-ausbk="${k}"]`); if (d) d.open = true; } }
     toast(v === 'del' ? 'Zurückgesetzt' : v === 'ok' ? 'Geprüft, ok gespeichert' : 'Nicht ok gespeichert');
   }
+  else if (/^ck/.test(a)) { e.preventDefault(); ckKlick(a, el); }
   else if (a === 'dashcfg') dashCfg();
   else if (a === 'edit') { const c = el.dataset.c, r = S[c].find(x => x.id === el.dataset.id); if (r) openForm(formKey(c, r), r); }
   else if (a === 'filt') { const v = el.dataset.v, F = UI.tierFilter; if (['Kalb', 'Rind', 'Kuh'].includes(v)) { F.kat = F.kat === v ? '' : v; F.lakt = ''; } else { F.lakt = F.lakt === v ? '' : v; F.kat = ''; } render(); }
@@ -2621,7 +2879,7 @@ document.addEventListener('submit', e => {
   e.preventDefault();
   const f = e.target.elements, lines = s => s.split('\n').map(x => x.trim()).filter(Boolean);
   W.setSettings({
-    ...S.set, hofname: f.hofname.value.trim(), betrieb: f.betrieb.value.trim(), tvd: f.tvd.value.trim(), lat: num(f.lat.value) || 47.526, lon: num(f.lon.value) || 8.141,
+    ...S.set, hofname: f.hofname.value.trim(), betrieb: f.betrieb.value.trim(), tvd: f.tvd.value.trim(), taName: f.taName.value.trim(), taTel: f.taTel.value.trim(), taNotfall: f.taNotfall.value.trim(), lat: num(f.lat.value) || 47.526, lon: num(f.lon.value) || 8.141,
     tragzeit: num(f.tragzeit.value) || 285, kalbMonate: num(f.kalbMonate.value) || 12, laktAbMonate: num(f.laktAbMonate.value) || 16,
     abgekalbtTage: num(f.abgekalbtTage.value) || 60, alpVon: f.alpVon.value.trim() || '06-15', alpBis: f.alpBis.value.trim() || '09-15', puffer: num(f.puffer.value), unbesamtAb: num(f.unbesamtAb.value) || 16, baldTage: num(f.baldTage.value) || 30,
     gruende: lines(f.gruende.value),
@@ -2683,6 +2941,7 @@ let TAG_AKT = today();
 setInterval(() => {
   const t = today();
   if (t !== TAG_AKT) { if (UI.kalMonat === TAG_AKT.slice(0, 7)) UI.kalMonat = t.slice(0, 7); if (UI.kalTag && UI.kalTag < t.slice(0, 7)) UI.kalTag = ''; TAG_AKT = t; schedule(); }
+  if (/^#\/tier\/[^/]+\/checkliste/.test(location.hash) && document.visibilityState === 'visible') schedule();
   if (document.body.classList.contains('dash-fix') && document.visibilityState === 'visible') { sensorenLaden(); schedule(); }
 }, 60e3);
 if ('serviceWorker' in navigator) { navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => { }); navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.nav) { const h = e.data.nav.split('#')[1]; if (h !== undefined && location.hash !== '#' + h) location.hash = h; else render(); } }); }

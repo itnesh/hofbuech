@@ -8,7 +8,7 @@ Write-Host ">> Dienst $Svc stoppen" -ForegroundColor Cyan
 Stop-Service $Svc -Force -ErrorAction SilentlyContinue; Start-Sleep 3
 Write-Host ">> Dateien kopieren nach $Dir" -ForegroundColor Cyan
 New-Item -ItemType Directory -Force "$Dir\modelle" | Out-Null
-foreach ($f in "waechter.py","fressgitter.py","FRESSGITTER_TEST.bat","FRESSGITTER_REF_ZU.bat","FRESSGITTER_REF_OFFEN.bat","README.txt","install_waechter.ps1") { Copy-Item "$Src\$f" "$Dir\$f" -Force }
+foreach ($f in "waechter.py","fressgitter.py","abkalbung.py","FRESSGITTER_TEST.bat","FRESSGITTER_REF_ZU.bat","FRESSGITTER_REF_OFFEN.bat","README.txt","install_waechter.ps1") { Copy-Item "$Src\$f" "$Dir\$f" -Force }
 if (Test-Path "$Src\modelle") { Copy-Item "$Src\modelle\*.onnx" "$Dir\modelle\" -Force }
 Remove-Item "$Dir\fressgitter_stand.json" -ErrorAction SilentlyContinue   # Status neu bestimmen
 Write-Host ">> Pakete (numpy, onnxruntime)" -ForegroundColor Cyan

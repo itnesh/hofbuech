@@ -30,7 +30,7 @@ for (const t of tiere.filter(aktiv)) {
   if (t.geschlecht !== 'w') continue;
   const cal = evOf(t.id, 'abkalbung').filter(e => e.datum <= today).pop();
   const bes = evOf(t.id, 'besamung').filter(e => e.datum <= today && (!cal || e.datum > cal.datum)).pop();
-  if (bes) {
+  if (bes && !bes.leer) {
     hit(addDays(bes.datum, set.tragzeit), [7, 1, 0], `Gepl. Abkalbung: ${name(t)}`);
     hit(addDays(bes.datum, 21), [0], `Brunstkontrolle: ${name(t)} (21 T. nach Besamung)`);
   } else {
