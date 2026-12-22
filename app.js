@@ -1,5 +1,5 @@
 // hofbuech - Hof-App (PWA). Daten lokal oder in Firestore (hoefe/{schluessel}/...).
-const VERSION = '1.41.0';
+const VERSION = '1.41.1';
 const DSK = () => window.matchMedia('(min-width:1100px)').matches; // Browser-Layout (Laptop/Monitor), Smartphone unverändert
 
 /* ---------- Helfer ---------- */
@@ -955,7 +955,7 @@ function vCheck(t, bid) {
 function bkBand() {
   return ckAlle().filter(i => !ckFertig(i) && !i.s.gekalbert && !i.s.brunstk && !i.s.us).map(i => ({ i, d: diff(i.bes.datum, today()) })).filter(x => x.d >= 19 && x.d <= 27).sort((a, b) => b.d - a.d).map(({ i, d }) => {
     const b = (w, l) => `<button type="button" class="chip" data-act="ckbk" data-b="${i.bes.id}" data-v="${w}">${l}</button>`;
-    return `<div class="band blue bk-band"><b>Brunstkontrolle: ${esc(i.t.name || i.t.ohrmarke)}</b><span>${d < 21 ? `Tag ${d} nach Besamung, ab jetzt beobachten. Kontrolltag ist ${d === 20 ? 'morgen' : 'übermorgen'}.` : `Tag ${d} nach Besamung. Zeigt sie wieder Brunst?`}</span><div class="bk-b">${d < 21 ? '' : b('ruhig', 'Keine Brunst')}${b('bruenstig', 'Wieder brünstig')}</div></div>`;
+    return `<div class="band blue bk-band"><div class="tk-t"><div class="tk-n"><b>Brunstkontrolle: ${esc(i.t.name || i.t.ohrmarke)}</b><span>${d < 21 ? `Tag ${d}, ab jetzt beobachten` : `Tag ${d}, wieder brünstig?`}</span></div><div class="bk-b">${d < 21 ? '' : b('ruhig', 'Keine Brunst')}${b('bruenstig', d < 21 ? 'Wieder brünstig' : 'Brünstig')}</div></div></div>`;
   }).join('');
 }
 // Aufforderung zur Trächtigkeitskontrolle: ab Fälligkeit bis ein Resultat erfasst ist (längstens bis 21 Tage vor Termin, dann übernimmt die Abkalbe-Checkliste)
@@ -963,7 +963,8 @@ function tkBand() {
   const L = ckAlle().filter(i => !ckFertig(i) && !i.s.gekalbert && tkFaellig(i) && tkFaellig(i) <= today() && today() < addDays(i.termin, -21)).sort((a, b) => a.bes.datum < b.bes.datum ? 1 : -1);
   if (!L.length) return '';
   const zeig = UI.tkAlle ? L : L.slice(0, 3), nr = String(S.set.taTel || '').replace(/[^\d+]/g, '');
-  return `<div class="band blue bk-band"><b>Trächtigkeitskontrolle fällig${L.length > 1 ? ` (${L.length} Tiere)` : ''}</b>${zeig.map(i => `<div class="tk-t"><span>${esc(i.t.name || i.t.ohrmarke)}: Tag ${diff(i.bes.datum, today())} nach Besamung${i.s.us ? `, am ${fmtS(i.s.us.z.slice(0, 10))} unsicher` : ''}</span><div class="bk-b">${TK_RES.map(([w, l]) => `<button type="button" class="chip" data-act="cktk" data-b="${i.bes.id}" data-v="${w}">${l[0].toUpperCase() + l.slice(1)}</button>`).join('')}</div></div>`).join('')}${L.length > 3 ? `<button type="button" class="ck-skip" data-act="cktkalle">${UI.tkAlle ? 'Weniger anzeigen' : `${L.length - 3} weitere anzeigen`}</button>` : ''}${nr ? `<a class="btn pri block tk-tel" href="tel:${nr}">${esc(S.set.taName || 'Tierarzt')} anrufen, ${esc(S.set.taTel)}</a>` : ''}</div>`;
+  const tel = nr ? `<a class="tk-tel" href="tel:${nr}" aria-label="${esc(S.set.taName || 'Tierarzt')} anrufen" title="${esc(S.set.taTel)}"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A15 15 0 0 1 4 5a1 1 0 0 1 1-1z"/></svg>${esc(S.set.taName || 'Tierarzt')}</a>` : '';
+  return `<div class="band blue bk-band"><div class="tk-k"><b>Trächtigkeitskontrolle fällig</b>${tel}</div>${zeig.map(i => `<div class="tk-t"><div class="tk-n"><b>${esc(i.t.name || i.t.ohrmarke)}</b><span>Tag ${diff(i.bes.datum, today())}${i.s.us ? `, unsicher` : ''}</span></div><div class="bk-b">${TK_RES.map(([w, l]) => `<button type="button" class="chip" data-act="cktk" data-b="${i.bes.id}" data-v="${w}">${l[0].toUpperCase() + l.slice(1)}</button>`).join('')}</div></div>`).join('')}${L.length > 3 ? `<button type="button" class="ck-skip" data-act="cktkalle">${UI.tkAlle ? 'Weniger anzeigen' : `${L.length - 3} weitere anzeigen`}</button>` : ''}</div>`;
 }
 function ckBand() {
   return bkBand() + tkBand() + ckAlle().filter(ckAktiv).map(i => {
