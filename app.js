@@ -1,5 +1,5 @@
 // hofbuech - Hof-App (PWA). Daten lokal oder in Firestore (hoefe/{schluessel}/...).
-const VERSION = '1.42.0';
+const VERSION = '1.43.0';
 const DSK = () => window.matchMedia('(min-width:1100px)').matches; // Browser-Layout (Laptop/Monitor), Smartphone unverändert
 
 /* ---------- Helfer ---------- */
@@ -714,12 +714,13 @@ function brunstCalc(v) {
   else t = 'Phase wählen: <b>Springt auf</b> = Vorbrunst, <b>Steht</b> = Hauptbrunst, <b>Vorbei</b> = Nachbrunst. Daraus wird der Besamungszeitpunkt berechnet.';
   return `${t}<br>Nächste Brunst ca. <b>${fmt(nx)}</b>${imVerbot(nx) ? ' <span class="pill red">Besamungsverbot</span>' : ''}`;
 }
+const dokTxt = e => { const n = (e.dokIds || []).length; return n ? `${n} ${n === 1 ? 'Bild' : 'Bilder'}` : ''; };
 function evLabel(e) {
   if (e.typ === 'abkalbung') { const k = e.kalbId ? tierById(e.kalbId) : null; const kn = k ? (k.geschlecht === 'm' ? '♂ ' : '♀ ') + (k.name || k.ohrmarke) : e.kalbName ? (e.kalbGeschlecht === 'm' ? '♂ ' : '♀ ') + e.kalbName : ''; return [e.totgeburt ? 'Abkalbung (Totgeburt)' : 'Abkalbung', [kn, e.verlauf, e.lage, e.groesse ? 'Kalb ' + e.groesse : '', e.notiz].filter(Boolean).join(' · ')]; }
-  if (e.typ === 'besamung') return ['Besamung', [e.leer ? 'nicht tragend' : '', e.stier, e.notiz].filter(Boolean).join(' · ')];
+  if (e.typ === 'besamung') return ['Besamung', [e.leer ? 'nicht tragend' : '', e.stier, dokTxt(e), e.notiz].filter(Boolean).join(' · ')];
   if (e.typ === 'tkontrolle') return ['Trächtigkeitskontrolle', [(TK_RES.find(o => o[0] === e.resultat) || [])[1], e.notiz].filter(Boolean).join(' · ')];
   if (e.typ === 'brunstkontrolle') return ['Brunstkontrolle', [(BK_RES.find(o => o[0] === e.resultat) || [])[1], e.notiz].filter(Boolean).join(' · ')];
-  if (e.typ === 'synchro') return ['CIDR eingesetzt', [syStatus(e), e.notiz].filter(Boolean).join(' · ')];
+  if (e.typ === 'synchro') return ['CIDR eingesetzt', [syStatus(e), dokTxt(e), e.notiz].filter(Boolean).join(' · ')];
   if (e.typ === 'brunst') return ['Brunst', [BR_PH_TXT[e.phase], e.zeit ? e.zeit + ' Uhr' : '', e.sicherheit, e.notiz].filter(Boolean).join(' · ')];
   return [e.typ, ''];
 }
@@ -1110,7 +1111,7 @@ function syBand() {
     + nach.map(b => `<div class="band blue bk-band">${syZeile(`Behandlungsjournal: ${tierListe(b.tierIds, b.datum)}`, `Injektion ${fmtS(b.datum)}, es fehlt: ${[b.fristOffen ? 'Absetzfrist' : '', !b.unterschrift ? 'Unterschrift' : ''].filter(Boolean).join(' + ')}`, `<button type="button" class="chip" data-act="edit" data-c="behandlungen" data-id="${b.id}">Nachtragen</button>`)}</div>`).join('');
 }
 function syKarte(t) {
-  return evOf(t.id, 'synchro').filter(syOffen).map(e => `<div class="card sy-karte" style="margin-top:8px">${cardHead('CIDR / Synchronisation', 'ereignisse', e.id)}${syZeile('CIDR eingesetzt', `✓ ${esc(syTxt(e.datum))}`, '')}${syZeilen(e, true)}${syHinweise(e).map(h => `<p class="small muted" style="margin:6px 0 0">${esc(h)}</p>`).join('')}<div class="sy-fuss">${syTel()}<button type="button" class="ck-skip" data-act="systop" data-id="${e.id}">Abbrechen</button></div></div>`).join('');
+  return evOf(t.id, 'synchro').filter(syOffen).map(e => `<div class="card sy-karte" style="margin-top:8px">${cardHead('CIDR / Synchronisation', 'ereignisse', e.id)}${syZeile('CIDR eingesetzt', `✓ ${esc(syTxt(e.datum))}`, '')}${syZeilen(e, true)}${syHinweise(e).map(h => `<p class="small muted" style="margin:6px 0 0">${esc(h)}</p>`).join('')}<div class="sy-fuss">${syTel()}${(e.dokIds || []).map((d, i, L) => `<button type="button" class="chip" data-act="dokauf" data-id="${d}">Karte${L.length > 1 ? ' ' + (i + 1) : ''}</button>`).join('')}<button type="button" class="ck-skip" data-act="systop" data-id="${e.id}">Abbrechen</button></div></div>`).join('');
 }
 // Injektion erfasst: Eintrag im Behandlungsjournal am Tag der Spritze. Unterschriebene Einträge werden nicht mehr verändert.
 function syBeh(e) {
@@ -1776,6 +1777,14 @@ function wetterZeile(gross = false) {
 }
 
 const DOKC = new Map();
+// Bild gross anzeigen: antippen vergrössert, X schliesst
+function bildZeigen(src) {
+  const o = document.createElement('div'); o.className = 'bild-gross'; o.innerHTML = '<div><img alt="Bild gross"></div><button type="button" class="xrund" aria-label="Schliessen">×</button>';
+  const im = $('img', o); im.src = src; im.onclick = () => o.classList.toggle('zoom');
+  o.onclick = e => { if (e.target !== im) o.remove(); }; document.body.appendChild(o);
+}
+document.addEventListener('click', e => { const i = e.target.closest && e.target.closest('.th img'); if (i) { e.preventDefault(); bildZeigen(i.src); } });
+window.addEventListener('hashchange', () => $$('.bild-gross').forEach(x => x.remove()));
 async function dokLaden(id) { if (DOKC.has(id)) return DOKC.get(id); try { const d = await W.get('dokumente', id); if (d) DOKC.set(id, d); return d; } catch (e) { return null; } }
 // Scan: lange Seite max. 1800 px, JPEG, Ziel unter ca. 700 KB (Firestore-Dokument max. 1 MB)
 function dokKomprimieren(file) {
@@ -2032,6 +2041,7 @@ const FORMS = {
   synchro: { t: 'CIDR / Synchronisation', coll: 'ereignisse', fields: [
     { k: 'tierId', l: 'Tier', t: 'tier', filter: t => t.geschlecht === 'w' && kategorie(t) !== 'Kalb' },
     { k: 'datum', l: 'CIDR eingesetzt (Tierarzt)', t: 'date' },
+    { k: 'dokIds', l: 'Bild der Karte', t: 'dokumente' },
     { k: 'injD', tk: 'injT', l: 'Injektion', t: 'termin', def: () => addDays(today(), SY_TAGE.injD), tdef: 'Vormittag' },
     { k: 'entD', tk: 'entT', l: 'CIDR entfernen', t: 'termin', def: () => addDays(today(), SY_TAGE.entD), tdef: 'Vormittag' },
     { k: 'besD', tk: 'besT', l: 'Besamung', t: 'termin', def: () => addDays(today(), SY_TAGE.besD), tdef: 'Nachmittag' },
@@ -2046,6 +2056,7 @@ const FORMS = {
     { k: 'tierId', l: 'Tier', t: 'tier', filter: t => t.geschlecht === 'w' && kategorie(t) !== 'Kalb' },
     { k: 'datum', l: 'Datum', t: 'date' },
     { k: 'stier', l: 'Stier', t: 'tag', list: () => [...new Set(S.ereignisse.filter(e => e.stier).map(e => e.stier))] },
+    { k: 'dokIds', l: 'Bild der Besamungskarte', t: 'dokumente' },
     { k: 'notiz', l: 'Notiz', t: 'textarea' }],
     calc: v => v.datum ? `Brunstkontrolle <b>${fmt(addDays(v.datum, 21))}</b> · Abkalbung ca. <b>${fmt(addDays(v.datum, S.set.tragzeit))}</b>${inAlp(addDays(v.datum, S.set.tragzeit)) ? ' <span class="pill red">während Alp!</span>' : ''}` : '' },
   auslauf: { t: 'Auslaufjournal', coll: 'auslauf', fields: [
@@ -3008,6 +3019,7 @@ document.addEventListener('click', e => {
     toast(v === 'del' ? 'Zurückgesetzt' : v === 'ok' ? 'Geprüft, ok gespeichert' : 'Nicht ok gespeichert');
   }
   else if (a === 'tstep') { const i = $('input[type=date]', el.closest('.termin')); if (i.value) { i.value = addDays(i.value, el.dataset.v); i.dispatchEvent(new Event('input', { bubbles: true })); } }
+  else if (a === 'dokauf') dokLaden(el.dataset.id).then(d => d && d.data ? bildZeigen(d.data) : toast('Bild nicht verfügbar'));
   else if (a === 'syweg') syWeg(el);
   else if (/^sy(ok|vb|bes|stop)$/.test(a)) { e.preventDefault(); syKlick(a, el); }
   else if (/^ck/.test(a)) { e.preventDefault(); ckKlick(a, el); }
