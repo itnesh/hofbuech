@@ -1,5 +1,5 @@
 // hofbuech - Hof-App (PWA). Daten lokal oder in Firestore (hoefe/{schluessel}/...).
-const VERSION = '1.43.0';
+const VERSION = '1.44.0';
 const DSK = () => window.matchMedia('(min-width:1100px)').matches; // Browser-Layout (Laptop/Monitor), Smartphone unverändert
 
 /* ---------- Helfer ---------- */
@@ -241,7 +241,7 @@ function feldWarnung(typ, pz, datum) {
 }
 // Freigabe Fleisch = letzter Behandlungstag (Bis, sonst Von) + Absetzfrist Fleisch
 const freiCalc = b => b.datum && !b.fristOffen ? addDays(b.bis && b.bis > b.datum ? b.bis : b.datum, num(b.frist)) : '';
-function behFreiKorr() { if (!S.loaded.behandlungen) return; for (const b of S.behandlungen) { const f = freiCalc(b); if (f && b.freiAb !== f) put('behandlungen', { ...b, freiAb: f }); } }
+function behFreiKorr() { if (!S.loaded.behandlungen) return; for (const b of S.behandlungen) { if (b.synchroId && b.fristOffen) { put('behandlungen', { ...b, frist: 0, fristOffen: false, freiAb: b.datum }); continue; } const f = freiCalc(b); if (f && b.freiAb !== f) put('behandlungen', { ...b, freiAb: f }); } }
 const alleTiere = (ids = [], d = today()) => { const a = aktiveTiere(d); return a.length > 1 && a.every(t => ids.includes(t.id)); };
 function frist(tid, d = today()) {
   return S.behandlungen.filter(b => (b.tierIds || []).includes(tid) && b.freiAb && b.freiAb > d).sort((a, b) => a.freiAb < b.freiAb ? 1 : -1)[0];
@@ -658,7 +658,7 @@ function timeline(tiere) {
   const tx = x(d);
   g += `<line x1="${tx}" x2="${tx}" y1="${head - 4}" y2="${H}" stroke="#1A1F1C" stroke-width="1.2" pointer-events="none"/><line x1="${NW - 2}" x2="${NW - 2}" y1="0" y2="${H}" stroke="#E2E4DF"/>`;
   return `<div class="tl"><svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Zeitachse Besamung und Abkalbung, Symbole antippen"><defs><pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="5" fill="#F8E1DE"/><line x1="0" y1="0" x2="0" y2="5" stroke="#E3A79F" stroke-width="1.6"/></pattern></defs>${g}</svg></div>
-  <p class="small muted" style="margin:6px 4px">Symbol antippen für Details. Raute = Brunstkontrolle (grün: keine Brunst, orange: wieder brünstig). Quadrat = Trächtigkeitskontrolle (grün: tragend, grau: unsicher, rot: leer). Violetter Balken = CIDR-Synchronisation.</p>`;
+  <p class="small muted" style="margin:6px 4px">Symbol antippen für Details. Raute = Brunstkontrolle (grün: keine Brunst, orange: wieder brünstig). Quadrat = Trächtigkeitskontrolle (grün: tragend, grau: unsicher, rot: leer). Violetter Balken = Spirale.</p>`;
 }
 const IC_EDIT = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>';
 const cardHead = (t, c, id) => `<div class="card-h"><b>${t}</b><button type="button" class="edit-ic" data-act="edit" data-c="${c}" data-id="${id}" aria-label="Bearbeiten" title="Bearbeiten">${IC_EDIT}</button></div>`;
@@ -720,7 +720,7 @@ function evLabel(e) {
   if (e.typ === 'besamung') return ['Besamung', [e.leer ? 'nicht tragend' : '', e.stier, dokTxt(e), e.notiz].filter(Boolean).join(' · ')];
   if (e.typ === 'tkontrolle') return ['Trächtigkeitskontrolle', [(TK_RES.find(o => o[0] === e.resultat) || [])[1], e.notiz].filter(Boolean).join(' · ')];
   if (e.typ === 'brunstkontrolle') return ['Brunstkontrolle', [(BK_RES.find(o => o[0] === e.resultat) || [])[1], e.notiz].filter(Boolean).join(' · ')];
-  if (e.typ === 'synchro') return ['CIDR eingesetzt', [syStatus(e), dokTxt(e), e.notiz].filter(Boolean).join(' · ')];
+  if (e.typ === 'synchro') return ['Spirale eingesetzt', [syStatus(e), dokTxt(e), e.notiz].filter(Boolean).join(' · ')];
   if (e.typ === 'brunst') return ['Brunst', [BR_PH_TXT[e.phase], e.zeit ? e.zeit + ' Uhr' : '', e.sicherheit, e.notiz].filter(Boolean).join(' · ')];
   return [e.typ, ''];
 }
@@ -1060,19 +1060,20 @@ function ckKlick(a, el) {
 }
 
 /* ---------- CIDR / Brunstsynchronisation ---------- */
-// ereignisse typ "synchro": datum = CIDR eingesetzt, injD/entD/besD + injT/entT/besT = Plan (Datum, Tageszeit),
+// ereignisse typ "synchro": datum = Spirale eingesetzt, injD/entD/besD + injT/entT/besT = Plan (Datum, Tageszeit),
 // injOk/entOk (+OkT) = effektiv erledigt, vereinbart = Besamungstermin steht. Beendet, sobald eine Besamung erfasst ist (danach laufen Brunst- und Trächtigkeitskontrolle) oder stopp.
 // Reminder als Push: scripts/synchro.mjs
 const SY_TAGE = { injD: 7, entD: 8, besD: 10 }; // Vorgabe gemäss Karte TRIVET vom 23.12.2026, alles von Hand anpassbar
-const SY_ZEIT = ['Vormittag', 'Nachmittag', 'Abend'];
-const syJetzt = () => { const h = new Date().getHours(); return SY_ZEIT[h < 12 ? 0 : h < 17 ? 1 : 2]; };
+const SY_ZEIT = ['früh morgens', 'mittags', 'abends'];
+const syZ = t => ({ Vormittag: 'früh morgens', Nachmittag: 'mittags', Abend: 'abends' })[t] || t || ''; // Werte bis 1.43
+const syJetzt = () => { const h = new Date().getHours(); return SY_ZEIT[h < 11 ? 0 : h < 17 ? 1 : 2]; };
 const syWt = d => d ? ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'][pd(d).getDay()] : '';
-const syTxt = (d, t) => `${syWt(d)} ${fmtS(d)}${t ? ' ' + t : ''}`;
+const syTxt = (d, t) => `${syWt(d)} ${fmtS(d)}${t ? ' ' + syZ(t) : ''}`;
 const syBes = e => besOf(e.tierId).find(b => b.datum > e.datum) || null;
 const syOffen = e => !e.stopp && !syBes(e);
 const syAktiv = () => S.ereignisse.filter(e => e.typ === 'synchro' && syOffen(e) && tierById(e.tierId) && aktiv(tierById(e.tierId)) && today() <= addDays(e.besD, 14)).sort((a, b) => a.datum < b.datum ? -1 : 1);
 const syEnde = e => { const b = syBes(e); return b && diff(e.datum, b.datum) <= 30 ? b.datum : e.besD || e.datum; };
-const sySchritte = e => [{ k: 'inj', l: `Injektion${e.menge ? ' ' + e.menge : ''}` }, { k: 'ent', l: 'CIDR entfernen' }].map(x => ({ ...x, d: e[x.k + 'Ok'] || e[x.k + 'D'], z: e[x.k + 'Ok'] ? e[x.k + 'OkT'] : e[x.k + 'T'], ok: !!e[x.k + 'Ok'] }));
+const sySchritte = e => [{ k: 'inj', l: `Injektion${e.menge ? ' ' + e.menge : ''}` }, { k: 'ent', l: 'Spirale entfernen' }].map(x => ({ ...x, d: e[x.k + 'Ok'] || e[x.k + 'D'], z: e[x.k + 'Ok'] ? e[x.k + 'OkT'] : e[x.k + 'T'], ok: !!e[x.k + 'Ok'] }));
 function syStatus(e) {
   const b = syBes(e); if (e.stopp) return 'abgebrochen'; if (b) return `besamt ${fmt(b.datum)}`;
   const n = sySchritte(e).find(x => !x.ok); return n ? `${n.l} ${syTxt(n.d, n.z)}` : `Besamung ${syTxt(e.besD, e.besT)}`;
@@ -1087,7 +1088,7 @@ function syHinweise(e) {
 }
 function syAgenda(t) {
   return evOf(t.id, 'synchro').filter(syOffen).flatMap(e => [...sySchritte(e).filter(x => !x.ok), { l: `Besamung${e.vereinbart ? '' : ' (nicht vereinbart)'}`, d: e.besD, z: e.besT }]
-    .map(x => ({ d: x.d, k: x.l, n: t.name || t.ohrmarke, s: x.z, link: `#/tier/${t.id}/laktation`, c: 'blue', cat: 'zucht' })));
+    .map(x => ({ d: x.d, k: x.l, n: t.name || t.ohrmarke, s: syZ(x.z), link: `#/tier/${t.id}/laktation`, c: 'blue', cat: 'zucht' })));
 }
 function syTel() {
   const nr = String(S.set.taTel || '').replace(/[^\d+]/g, ''), n = esc(S.set.taName || 'Tierarzt');
@@ -1106,12 +1107,12 @@ function syZeilen(e, alle) {
   return R.join('');
 }
 function syBand() {
-  const nach = S.behandlungen.filter(b => b.synchroId && (b.fristOffen || !b.unterschrift));
-  return syAktiv().map(e => `<div class="band blue bk-band"><div class="tk-k"><a class="sy-n" href="#/tier/${e.tierId}/laktation"><b>CIDR: ${esc(tName(e.tierId))} ›</b></a>${!e.vereinbart || e.besD <= today() ? syTel() : ''}</div>${syZeilen(e)}</div>`).join('')
-    + nach.map(b => `<div class="band blue bk-band">${syZeile(`Behandlungsjournal: ${tierListe(b.tierIds, b.datum)}`, `Injektion ${fmtS(b.datum)}, es fehlt: ${[b.fristOffen ? 'Absetzfrist' : '', !b.unterschrift ? 'Unterschrift' : ''].filter(Boolean).join(' + ')}`, `<button type="button" class="chip" data-act="edit" data-c="behandlungen" data-id="${b.id}">Nachtragen</button>`)}</div>`).join('');
+  const nach = S.behandlungen.filter(b => b.synchroId && !b.unterschrift);
+  return syAktiv().map(e => `<div class="band blue bk-band"><div class="tk-k"><a class="sy-n" href="#/tier/${e.tierId}/laktation"><b>Spirale: ${esc(tName(e.tierId))} ›</b></a>${!e.vereinbart || e.besD <= today() ? syTel() : ''}</div>${syZeilen(e)}</div>`).join('')
+    + nach.map(b => `<div class="band blue bk-band">${syZeile(`Behandlungsjournal: ${tierListe(b.tierIds, b.datum)}`, `Injektion ${fmtS(b.datum)}, Unterschrift fehlt`, `<button type="button" class="chip" data-act="edit" data-c="behandlungen" data-id="${b.id}">Unterschreiben</button>`)}</div>`).join('');
 }
 function syKarte(t) {
-  return evOf(t.id, 'synchro').filter(syOffen).map(e => `<div class="card sy-karte" style="margin-top:8px">${cardHead('CIDR / Synchronisation', 'ereignisse', e.id)}${syZeile('CIDR eingesetzt', `✓ ${esc(syTxt(e.datum))}`, '')}${syZeilen(e, true)}${syHinweise(e).map(h => `<p class="small muted" style="margin:6px 0 0">${esc(h)}</p>`).join('')}<div class="sy-fuss">${syTel()}${(e.dokIds || []).map((d, i, L) => `<button type="button" class="chip" data-act="dokauf" data-id="${d}">Karte${L.length > 1 ? ' ' + (i + 1) : ''}</button>`).join('')}<button type="button" class="ck-skip" data-act="systop" data-id="${e.id}">Abbrechen</button></div></div>`).join('');
+  return evOf(t.id, 'synchro').filter(syOffen).map(e => `<div class="card sy-karte" style="margin-top:8px">${cardHead('Spirale', 'ereignisse', e.id)}${syZeile('Spirale eingesetzt', `✓ ${esc(syTxt(e.datum))}`, '')}${syZeilen(e, true)}${syHinweise(e).map(h => `<p class="small muted" style="margin:6px 0 0">${esc(h)}</p>`).join('')}<div class="sy-fuss">${syTel()}${(e.dokIds || []).map((d, i, L) => `<button type="button" class="chip" data-act="dokauf" data-id="${d}">Karte${L.length > 1 ? ' ' + (i + 1) : ''}</button>`).join('')}<button type="button" class="ck-skip" data-act="systop" data-id="${e.id}">Abbrechen</button></div></div>`).join('');
 }
 // Injektion erfasst: Eintrag im Behandlungsjournal am Tag der Spritze. Unterschriebene Einträge werden nicht mehr verändert.
 function syBeh(e) {
@@ -1123,9 +1124,8 @@ function syBeh(e) {
   }
   if (e.behId && !alt) return e; // von Hand gelöscht
   if (alt && alt.unterschrift) { if (alt.datum !== e.injOk) toast('Journaleintrag ist unterschrieben, Datum dort prüfen'); return e; }
-  const frist = String(e.frist ?? '').trim(), offen = frist === '';
-  const b = put('behandlungen', { bis: '', grund: 'Brunstsynchronisation', medikament: 'Injektion gemäss Tierarzt', erfasst: today(), durch: 'Matthias Erdin', unterschrift: '', dokIds: [], notiz: `CIDR eingesetzt am ${fmt(e.datum)} durch Tierarzt`, ...(alt || {}),
-    tierIds: [e.tierId], datum: e.injOk, menge: e.menge || '', synchroId: e.id, frist: offen ? '' : num(frist), fristOffen: offen, freiAb: offen ? '' : addDays(e.injOk, num(frist)) });
+  const b = put('behandlungen', { bis: '', grund: 'Brunstsynchronisation', medikament: 'Injektion gemäss Tierarzt', erfasst: today(), durch: 'Matthias Erdin', unterschrift: '', dokIds: [], notiz: `Spirale eingesetzt am ${fmt(e.datum)} durch Tierarzt`, ...(alt || {}),
+    tierIds: [e.tierId], datum: e.injOk, menge: e.menge || '', synchroId: e.id, frist: 0, fristOffen: false, freiAb: e.injOk });
   const i = S.behandlungen.findIndex(x => x.id === b.id); if (i >= 0) S.behandlungen[i] = b; else S.behandlungen.push(b);
   return e.behId ? e : ckEv({ ...e, behId: b.id });
 }
@@ -1133,16 +1133,16 @@ function syKlick(a, el) {
   const e = S.ereignisse.find(x => x.id === el.dataset.id), k = el.dataset.k; if (!e) return;
   const F = () => $('.sheet form').elements, tz = n => { const c = $(`.sheet input[name="${n}"]:checked`); return c ? c.value : ''; };
   if (a === 'sybes') return openForm('besamung', null, { set: { tierId: e.tierId } });
-  if (a === 'systop') { if (confirm('Synchronisation abbrechen? Es kommen keine Reminder mehr.')) { ckEv({ ...e, stopp: true }); schedule(); } return; }
+  if (a === 'systop') { if (confirm('Spirale abbrechen? Es kommen keine Reminder mehr.')) { ckEv({ ...e, stopp: true }); schedule(); } return; }
   if (a === 'syvb') return openSheet('Besamung vereinbart', `<form class="form">${fieldHtml({ k: 'besD', tk: 'besT', l: 'Vereinbarter Termin', t: 'termin' }, e)}<div>${syTel()}</div></form>`, { onSave: () => {
     if (!F().besD.value) return toast('Datum fehlt');
     ckEv({ ...e, besD: F().besD.value, besT: tz('besT'), vereinbart: 'ja' }); closeSheet(); toast('Termin gespeichert');
   } });
   if (a !== 'syok') return;
-  const inj = k === 'inj', ok = e[k + 'Ok'], v = { d: ok || today(), t: ok ? e[k + 'OkT'] : syJetzt(), menge: e.menge, frist: e.frist };
-  openSheet(inj ? 'Injektion' : 'CIDR entfernt', `<form class="form">${fieldHtml({ k: 'd', tk: 't', l: 'Erledigt am', t: 'termin' }, v)}${inj ? fieldHtml(FORMS.synchro.fields.find(f => f.k === 'menge'), v) + fieldHtml(FORMS.synchro.fields.find(f => f.k === 'frist'), v) + '<p class="small muted" style="margin:0">Wird automatisch ins Behandlungsjournal eingetragen.</p>' : ''}${ok ? `<div class="btns"><button type="button" class="btn danger" data-act="syweg" data-id="${e.id}" data-k="${k}">Zurücksetzen</button></div>` : ''}</form>`, { onSave: () => {
+  const inj = k === 'inj', ok = e[k + 'Ok'], v = { d: ok || today(), t: ok ? e[k + 'OkT'] : syJetzt(), menge: e.menge };
+  openSheet(inj ? 'Injektion' : 'Spirale entfernt', `<form class="form">${fieldHtml({ k: 'd', tk: 't', l: 'Erledigt am', t: 'termin' }, v)}${inj ? fieldHtml(FORMS.synchro.fields.find(f => f.k === 'menge'), v) + '<p class="small muted" style="margin:0">Wird automatisch ins Behandlungsjournal eingetragen.</p>' : ''}${ok ? `<div class="btns"><button type="button" class="btn danger" data-act="syweg" data-id="${e.id}" data-k="${k}">Zurücksetzen</button></div>` : ''}</form>`, { onSave: () => {
     const d = F().d.value; if (!d) return toast('Datum fehlt'); if (d > today()) return toast('Datum liegt in der Zukunft'); if (d < e.datum) return toast('Datum liegt vor dem Einsetzen');
-    const n = ckEv({ ...e, [k + 'Ok']: d, [k + 'OkT']: tz('t'), ...(inj ? { menge: F().menge.value.trim(), frist: F().frist.value.trim() } : {}) });
+    const n = ckEv({ ...e, [k + 'Ok']: d, [k + 'OkT']: tz('t'), ...(inj ? { menge: F().menge.value.trim() } : {}) });
     if (inj) syBeh(n); closeSheet(); toast(inj ? 'Im Behandlungsjournal eingetragen' : 'Gespeichert');
   } });
 }
@@ -1279,7 +1279,7 @@ function vParzellen() {
 function kalItems(from, to) {
   const it = [];
   for (const e of S.ereignisse) { const [a, b] = evLabel(e); it.push({ d: e.datum, k: a, n: tName(e.tierId), s: b, id: e.tierId, c: e.typ === 'abkalbung' ? 'green' : e.typ === 'besamung' ? 'blue' : 'warn', cat: e.typ === 'abkalbung' ? 'abkalbung' : 'zucht' }); }
-  for (const e of S.ereignisse) if (e.typ === 'synchro' && e.entOk) it.push({ d: e.entOk, k: 'CIDR entfernt', n: tName(e.tierId), s: e.entOkT || '', id: e.tierId, c: 'warn', cat: 'zucht' });
+  for (const e of S.ereignisse) if (e.typ === 'synchro' && e.entOk) it.push({ d: e.entOk, k: 'Spirale entfernt', n: tName(e.tierId), s: syZ(e.entOkT), id: e.tierId, c: 'warn', cat: 'zucht' });
   for (const b of S.behandlungen) it.push({ d: b.datum, k: 'Behandlung', n: tierListe(b.tierIds), s: [b.medikament, b.grund, b.menge, b.freiAb ? 'frei ab ' + fmtS(b.freiAb) : ''].filter(Boolean).join(' · '), c: 'red', link: '#/journale', cat: 'behandlung' });
   for (const f of S.feld) if (FELD[f.typ]) it.push({ d: f.datum, k: fL(f), n: fSub(f), s: [num(f.menge) ? nf(num(f.menge)) + ' ' + fE(f) : '', f.notiz].filter(Boolean).join(' · '), c: 'grey', cat: 'feld', ft: f.typ });
   for (const a of S.auslauf) it.push({ d: a.datum, k: 'Herde', n: ortTxt(a), s: a.notiz || '', c: 'grey', cat: 'auslauf' });
@@ -1961,7 +1961,7 @@ function vSettings() {
   <button class="btn pri block" type="submit" style="margin-top:6px">Einstellungen speichern</button>
   </form>
   <div class="form" style="gap:8px;margin-top:8px">
-  ${grp('push', 'Benachrichtigungen', localStorage.getItem('hb-push') ? 'auf diesem Gerät aktiv' : 'aus', `<p class="small muted" style="margin:0">Täglich am Morgen eine Push-Nachricht mit den Terminen: Abkalbung (7 Tage, 1 Tag vorher, am Tag, 10 Tage darüber), Brunst, Brunstkontrolle (2 Tage vorher und an Tag 21), Trächtigkeitskontrolle (Tag 28), Absetzfrist, Labiola-Pendenzen und Schnitttermine, Alp. CIDR: Injektion und Entfernen am Vorabend und am Morgen, Besamung am Tag selbst, dazu täglich bis der Besamungstermin vereinbart ist. iPhone: nur über das Homescreen-Icon.</p><button class="btn ${localStorage.getItem('hb-push') ? '' : 'pri'}" data-act="push">${localStorage.getItem('hb-push') ? 'Push erneuern' : 'Push auf diesem Gerät aktivieren'}</button>`)}
+  ${grp('push', 'Benachrichtigungen', localStorage.getItem('hb-push') ? 'auf diesem Gerät aktiv' : 'aus', `<p class="small muted" style="margin:0">Täglich am Morgen eine Push-Nachricht mit den Terminen: Abkalbung (7 Tage, 1 Tag vorher, am Tag, 10 Tage darüber), Brunst, Brunstkontrolle (2 Tage vorher und an Tag 21), Trächtigkeitskontrolle (Tag 28), Absetzfrist, Labiola-Pendenzen und Schnitttermine, Alp. Spirale: Injektion und Entfernen am Vorabend und am Morgen, Besamung am Tag selbst, dazu täglich bis der Besamungstermin vereinbart ist. iPhone: nur über das Homescreen-Icon.</p><button class="btn ${localStorage.getItem('hb-push') ? '' : 'pri'}" data-act="push">${localStorage.getItem('hb-push') ? 'Push erneuern' : 'Push auf diesem Gerät aktivieren'}</button>`)}
   ${grp('daten', 'Daten & Konto', mode === 'firebase' && USER ? USER.email : 'nur dieses Gerät', `<p class="small muted" style="margin:0">Speicherort: <b>${mode === 'firebase' ? 'Firebase (synchronisiert)' : 'nur dieses Gerät'}</b> · Version ${VERSION}</p><div class="btns"><button class="btn" data-act="backup">Backup herunterladen</button><label class="btn">Datei einlesen (Backup/Import)<input type="file" accept="application/json" data-act="restore" class="hidden"></label><label class="btn">Behandlungen-Import (Excel)<input type="file" accept=".xlsx,.xls,.csv" data-act="behimport" class="hidden"></label><label class="btn">TVD-Import (Excel)<input type="file" accept=".xlsx,.xls,.csv" data-act="tvdimport" class="hidden"></label>${mode === 'firebase' ? '<button class="btn" data-act="logout">Abmelden</button>' : ''}</div>`)}
   </div>`;
 }
@@ -2038,18 +2038,17 @@ const FORMS = {
     calc: v => { const b = v.tierId && v.datum ? besOf(v.tierId).filter(e => e.datum < v.datum).pop() : null; return b ? `Tag <b>${diff(b.datum, v.datum)}</b> nach der Besamung vom ${fmt(b.datum)}${v.resultat === 'bruenstig' ? '. Status wird "Unbesamt".' : ''}` : ''; },
     saveEdit: true,
     save(v, rec) { ckEv({ ...(rec || {}), ...v, typ: 'brunstkontrolle' }); [...new Set([v.tierId, rec && rec.tierId])].filter(Boolean).forEach(ckLeerNeu); } },
-  synchro: { t: 'CIDR / Synchronisation', coll: 'ereignisse', fields: [
+  synchro: { t: 'Spirale', coll: 'ereignisse', fields: [
     { k: 'tierId', l: 'Tier', t: 'tier', filter: t => t.geschlecht === 'w' && kategorie(t) !== 'Kalb' },
-    { k: 'datum', l: 'CIDR eingesetzt (Tierarzt)', t: 'date' },
+    { k: 'datum', l: 'Spirale eingesetzt (Tierarzt)', t: 'date' },
     { k: 'dokIds', l: 'Bild der Karte', t: 'dokumente' },
-    { k: 'injD', tk: 'injT', l: 'Injektion', t: 'termin', def: () => addDays(today(), SY_TAGE.injD), tdef: 'Vormittag' },
-    { k: 'entD', tk: 'entT', l: 'CIDR entfernen', t: 'termin', def: () => addDays(today(), SY_TAGE.entD), tdef: 'Vormittag' },
-    { k: 'besD', tk: 'besT', l: 'Besamung', t: 'termin', def: () => addDays(today(), SY_TAGE.besD), tdef: 'Nachmittag' },
+    { k: 'injD', tk: 'injT', l: 'Injektion', t: 'termin', def: () => addDays(today(), SY_TAGE.injD), tdef: SY_ZEIT[0] },
+    { k: 'entD', tk: 'entT', l: 'Spirale entfernen', t: 'termin', def: () => addDays(today(), SY_TAGE.entD), tdef: SY_ZEIT[0] },
+    { k: 'besD', tk: 'besT', l: 'Besamung', t: 'termin', def: () => addDays(today(), SY_TAGE.besD), tdef: SY_ZEIT[1] },
     { k: 'vereinbart', l: 'Besamungstermin', t: 'seg', o: [['', 'noch offen'], ['ja', 'vereinbart']], def: '' },
     { k: 'menge', l: 'Menge Injektion', t: 'text', def: '2 ml i.m.' },
-    { k: 'frist', l: 'Absetzfrist Fleisch (Tage, gemäss Tierarzt)', t: 'number', ph: 'leer = später nachtragen' },
     { k: 'notiz', l: 'Notiz', t: 'textarea' }],
-    calc: (v, rec) => [...syHinweise(v), !rec && v.tierId && syAktiv().some(e => e.tierId === v.tierId) ? 'Für dieses Tier läuft bereits eine Synchronisation.' : ''].filter(Boolean).join('<br>'),
+    calc: (v, rec) => [...syHinweise(v), !rec && v.tierId && syAktiv().some(e => e.tierId === v.tierId) ? 'Für dieses Tier läuft bereits eine Spirale.' : ''].filter(Boolean).join('<br>'),
     saveEdit: true,
     save(v, rec) { syBeh(ckEv({ ...(rec || {}), ...v, typ: 'synchro' })); } },
   besamung: { t: 'Besamung', coll: 'ereignisse', fields: [
@@ -2176,7 +2175,7 @@ function plusMenu() {
   const m = location.hash.match(/^#\/tier\/([^/]+)/), tid = m ? m[1] : '';
   const a = (k, l) => `<button type="button" class="act" data-act="form" data-f="${k}"${tid ? ` data-tier="${tid}"` : ''}>${IC[k] || ''}<span>${l}</span></button>`;
   const tt = tid ? tierById(tid) : null;
-  openSheet('Neuer Eintrag', `<div class="sec-t" style="margin-top:0">Tiere${tt ? ' · ' + esc(tt.name || tt.ohrmarke) : ''}</div><div class="actgrid">${a('geburt', 'Geburt')}${a('brunst', 'Brunst')}${a('synchro', 'CIDR')}${a('besamung', 'Besamung')}${a('tkontrolle', 'Trächtigkeit')}${a('behandlung', 'Behandlung')}${a('auslauf', 'Weide / Stall')}${a('zugang', 'Zugang')}${a('abgang', 'Abgang')}</div>
+  openSheet('Neuer Eintrag', `<div class="sec-t" style="margin-top:0">Tiere${tt ? ' · ' + esc(tt.name || tt.ohrmarke) : ''}</div><div class="actgrid">${a('geburt', 'Geburt')}${a('brunst', 'Brunst')}${a('synchro', 'Spirale')}${a('besamung', 'Besamung')}${a('tkontrolle', 'Trächtigkeit')}${a('behandlung', 'Behandlung')}${a('auslauf', 'Weide / Stall')}${a('zugang', 'Zugang')}${a('abgang', 'Abgang')}</div>
   <div class="sec-t">Wiesenjournal</div><div class="actgrid">${a('duengung', 'Düngung')}${a('ernte', 'Ernte')}</div>
   <div class="sec-t">Lager</div><div class="actgrid">${a('verbrauch', 'Verbrauch')}${a('kauf', 'Kauf')}${a('inventur', 'Inventur')}</div>
   <div class="sec-t">Labiola</div><div class="actgrid">${a('aufgabe', 'Pendenz')}</div>`, { onlyClose: true });
@@ -2199,7 +2198,7 @@ function fieldHtml(f, v) {
     return `<div class="fld"><span>${f.l}</span><div class="thumbs" data-doks="${f.k}">${arr.map(id => `<span class="th dok" data-did="${id}"><i class="ld"></i><button type="button" data-delbild="x" aria-label="Dokument entfernen">×</button></span>`).join('')}<label class="th add">+<input type="file" accept="image/*" multiple data-adddok="${f.k}" class="hidden"></label></div><span class="small muted" style="text-transform:none;letter-spacing:0">Foto aufnehmen oder aus Fotos/Dateien wählen. Auch nachträglich möglich.</span></div>`;
   }
   if (f.t === 'sign') return `<div class="fld"><span>${f.l}</span><input type="hidden" name="${f.k}" value="${esc(val)}"><div class="sign"><canvas data-sign="${f.k}" width="600" height="200"></canvas><button type="button" class="chip" data-signclear="${f.k}">Neu unterschreiben</button></div></div>`;
-  if (f.t === 'termin') return `<div class="fld termin"><span>${f.l} <em data-wt>${syWt(val)}</em></span><div class="tm-d"><button type="button" class="chip" data-act="tstep" data-v="-1" aria-label="${esc(f.l)} 1 Tag früher">- 1 Tag</button><input type="date" name="${f.k}" value="${esc(val)}" aria-label="${esc(f.l)} Datum"><button type="button" class="chip" data-act="tstep" data-v="1" aria-label="${esc(f.l)} 1 Tag später">+ 1 Tag</button></div><div class="seg" role="radiogroup">${SY_ZEIT.map(o => `<label><input type="radio" name="${f.tk}" value="${o}" ${v[f.tk] === o ? 'checked' : ''}>${o}</label>`).join('')}</div></div>`;
+  if (f.t === 'termin') return `<div class="fld termin"><span>${f.l} <em data-wt>${syWt(val)}</em></span><div class="tm-d"><button type="button" class="chip" data-act="tstep" data-v="-1" aria-label="${esc(f.l)} 1 Tag früher">- 1 Tag</button><input type="date" name="${f.k}" value="${esc(val)}" aria-label="${esc(f.l)} Datum"><button type="button" class="chip" data-act="tstep" data-v="1" aria-label="${esc(f.l)} 1 Tag später">+ 1 Tag</button></div><div class="seg" role="radiogroup">${SY_ZEIT.map(o => `<label><input type="radio" name="${f.tk}" value="${o}" ${syZ(v[f.tk]) === o ? 'checked' : ''}>${o}</label>`).join('')}</div></div>`;
   if (f.t === 'textarea') return `<label class="fld"><span>${f.l}</span><textarea name="${f.k}" rows="${f.rows || 2}">${esc(val)}</textarea></label>`;
   if (f.t === 'tier') {
     const opts = S.tiere.filter(t => (aktiv(t) || t.id === val) && (!f.filter || f.filter(t))).sort(sortName);
