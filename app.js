@@ -1,5 +1,5 @@
 // hofbuech - Hof-App (PWA). Daten lokal oder in Firestore (hoefe/{schluessel}/...).
-const VERSION = '1.44.0';
+const VERSION = '1.45.0';
 const DSK = () => window.matchMedia('(min-width:1100px)').matches; // Browser-Layout (Laptop/Monitor), Smartphone unverändert
 
 /* ---------- Helfer ---------- */
@@ -165,6 +165,9 @@ function lakt(t, d = today()) {
   if (m !== null && m < S.set.laktAbMonate) return null;
   const cal = evOf(t.id, 'abkalbung').filter(e => e.datum <= d).pop();
   const bes = evOf(t.id, 'besamung').filter(e => e.datum <= d && (!cal || e.datum > cal.datum)).pop();
+  // Spirale gesetzt: gilt, bis die Besamung erfasst, abgebrochen oder der Termin 14 Tage vorbei ist
+  const sp = evOf(t.id, 'synchro').filter(e => !e.stopp && e.datum <= d && d <= addDays(e.besD, 14) && (!cal || e.datum >= cal.datum) && (!bes || bes.datum <= e.datum)).pop();
+  if (sp) return { status: 'Spirale', sp, cal };
   if (bes && !bes.leer) return { status: 'Besamt', bes, cal, erwartet: addDays(bes.datum, S.set.tragzeit) };
   if (cal && diff(cal.datum, d) <= S.set.abgekalbtTage) return { status: 'Abgekalbt', cal };
   return { status: 'Unbesamt', cal };
@@ -258,7 +261,7 @@ function lagerStand(was, bis = '9999-12-31', ohne = '') {
 const invDiff = f => num(f.menge) - lagerStand(f.was, f.datum, f.id);
 function lager() { return { heu: lagerStand('Heu'), silo: lagerStand('Silage'), stroh: lagerStand('Stroh') }; }
 function kpis(list = aktiveTiere()) {
-  const k = { Kalb: 0, Rind: 0, Kuh: 0, Unbesamt: 0, Besamt: 0, Abgekalbt: 0 };
+  const k = { Kalb: 0, Rind: 0, Kuh: 0, Unbesamt: 0, Spirale: 0, Besamt: 0, Abgekalbt: 0 };
   for (const t of list) { k[kategorie(t)]++; const l = lakt(t); if (l) k[l.status]++; }
   return k;
 }
@@ -602,6 +605,7 @@ function tierRow(t, d = today()) {
   let pill = '';
   if (!aktiv(t)) pill = `<span class="pill grey">${esc(t.abgangGrund || 'Abgang')} ${fmtS(t.abgang)}</span>`;
   else if (f) pill = `<span class="pill warn">Frist ${fmtS(f.freiAb)}</span>`;
+  else if (l && l.status === 'Spirale') pill = '<span class="pill spi">Spirale</span>';
   else if (l) pill = l.status === 'Besamt' ? `<span class="pill ${inAlp(l.erwartet) ? 'red' : 'blue'}">Abk. ${fmtS(l.erwartet)}</span>` : l.status === 'Abgekalbt' ? `<span class="pill">Abgekalbt</span>` : `<span class="pill grey">Unbesamt</span>`;
   const m = alterMt(t);
   const hl = aktiv(t) && l && ((l.status === 'Unbesamt' && (m === null || m >= S.set.unbesamtAb)) || (l.status === 'Besamt' && diff(d, l.erwartet) <= S.set.baldTage));
