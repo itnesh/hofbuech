@@ -1,5 +1,5 @@
 // CIDR-Reminder (GitHub Actions). GitHub startet geplante Jobs oft Stunden zu spät: läuft darum in mehreren Workflows und sendet jede Nachricht pro Tag und Tageshälfte nur einmal (hoefe/{HOF}/pushlog).
-// Morgen (04:30-15:00): Schritte von heute, Überfälliges, Besamungstermin noch nicht vereinbart. Vorabend (15:00-22:30): Injektion und Entfernen von morgen.
+// Morgen (04:30-15:00): Schritte von heute (Besamung nur am Tag selbst), Überfälliges. Vorabend (15:00-22:30): Injektion und Entfernen von morgen.
 import { pathToFileURL } from 'node:url';
 
 const addDays = (s, n) => { const d = new Date(s + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
@@ -27,9 +27,8 @@ export function nachrichten(tiere, ev, today, slot) {
       else if (d < today) add(k, `Überfällig seit ${fmt(d)}: ${n}, ${l}`);
     }
     if (slot !== 'morgen') continue;
-    if (e.besD === today) add('bes', `Heute ${syZ(e.besT)}: ${n} besamen${e.vereinbart ? '' : ' (Termin nicht vereinbart)'}`);
+    if (e.besD === today) add('bes', `Heute ${syZ(e.besT)}: ${n} besamen${e.vereinbart ? '' : ', Termin vereinbaren'}`);
     else if (e.besD < today) add('bes', `${n}: Besamung vom ${fmt(e.besD)} noch nicht erfasst`);
-    else if (!e.vereinbart) add('vb', `${n}: Besamung für ${fmt(e.besD)} ${syZ(e.besT)} vereinbaren`);
   }
   return out;
 }
