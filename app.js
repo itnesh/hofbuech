@@ -1,5 +1,5 @@
 // hofbuech - Hof-App (PWA). Daten lokal oder in Firestore (hoefe/{schluessel}/...).
-const VERSION = '1.45.0';
+const VERSION = '1.46.0';
 const DSK = () => window.matchMedia('(min-width:1100px)').matches; // Browser-Layout (Laptop/Monitor), Smartphone unverändert
 
 /* ---------- Helfer ---------- */
@@ -1068,9 +1068,9 @@ function ckKlick(a, el) {
 // injOk/entOk (+OkT) = effektiv erledigt, vereinbart = Besamungstermin steht. Beendet, sobald eine Besamung erfasst ist (danach laufen Brunst- und Trächtigkeitskontrolle) oder stopp.
 // Reminder als Push: scripts/synchro.mjs
 const SY_TAGE = { injD: 7, entD: 8, besD: 10 }; // Vorgabe gemäss Karte TRIVET vom 23.12.2026, alles von Hand anpassbar
-const SY_ZEIT = ['früh morgens', 'mittags', 'abends'];
-const syZ = t => ({ Vormittag: 'früh morgens', Nachmittag: 'mittags', Abend: 'abends' })[t] || t || ''; // Werte bis 1.43
-const syJetzt = () => { const h = new Date().getHours(); return SY_ZEIT[h < 11 ? 0 : h < 17 ? 1 : 2]; };
+const SY_ZEIT = ['früh morgens', 'vormittags', 'nachmittags', 'abends'];
+const syZ = t => ({ Vormittag: 'früh morgens', Nachmittag: 'nachmittags', mittags: 'nachmittags', Abend: 'abends' })[t] || t || ''; // Werte bis 1.45
+const syJetzt = () => { const h = new Date().getHours(); return SY_ZEIT[h < 8 ? 0 : h < 12 ? 1 : h < 17 ? 2 : 3]; };
 const syWt = d => d ? ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'][pd(d).getDay()] : '';
 const syTxt = (d, t) => `${syWt(d)} ${fmtS(d)}${t ? ' ' + syZ(t) : ''}`;
 const syBes = e => besOf(e.tierId).find(b => b.datum > e.datum) || null;
@@ -2048,7 +2048,7 @@ const FORMS = {
     { k: 'dokIds', l: 'Bild der Karte', t: 'dokumente' },
     { k: 'injD', tk: 'injT', l: 'Injektion', t: 'termin', def: () => addDays(today(), SY_TAGE.injD), tdef: SY_ZEIT[0] },
     { k: 'entD', tk: 'entT', l: 'Spirale entfernen', t: 'termin', def: () => addDays(today(), SY_TAGE.entD), tdef: SY_ZEIT[0] },
-    { k: 'besD', tk: 'besT', l: 'Besamung', t: 'termin', def: () => addDays(today(), SY_TAGE.besD), tdef: SY_ZEIT[1] },
+    { k: 'besD', tk: 'besT', l: 'Besamung', t: 'termin', def: () => addDays(today(), SY_TAGE.besD), tdef: SY_ZEIT[2] },
     { k: 'vereinbart', l: 'Besamungstermin', t: 'seg', o: [['', 'noch offen'], ['ja', 'vereinbart']], def: '' },
     { k: 'menge', l: 'Menge Injektion', t: 'text', def: '2 ml i.m.' },
     { k: 'notiz', l: 'Notiz', t: 'textarea' }],

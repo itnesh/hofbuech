@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 const addDays = (s, n) => { const d = new Date(s + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const fmt = s => `${['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'][new Date(s + 'T12:00:00Z').getUTCDay()]} ${s.slice(8, 10)}.${s.slice(5, 7)}.`;
 
-const syZ = t => ({ Vormittag: 'früh morgens', Nachmittag: 'mittags', Abend: 'abends' })[t] || t || ''; // Werte bis 1.43
+const syZ = t => ({ Vormittag: 'früh morgens', Nachmittag: 'nachmittags', mittags: 'nachmittags', Abend: 'abends' })[t] || t || ''; // Werte bis 1.45
 
 export function slotVon(jetzt) {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Zurich', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(jetzt).map(x => [x.type, x.value]));
