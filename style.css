@@ -677,3 +677,7 @@ video#mvid{cursor:pointer}
 .pill.spi{background:#EDE6F5;color:#64438A}
 @media (max-width:420px){.termin .seg label{font-size:11px;padding:0 3px}}
 .wq-p{font-size:14px;font-weight:700;color:var(--blue)}
+
+/* Verlauf + Jahresvergleich (Auslaufjournal, Wiesenjournal) */
+.jv .card{padding-bottom:4px}
+@media (min-width:1100px){.jv{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}}

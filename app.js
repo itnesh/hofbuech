@@ -1,5 +1,5 @@
 // hofbuech - Hof-App (PWA). Daten lokal oder in Firestore (hoefe/{schluessel}/...).
-const VERSION = '1.48.0';
+const VERSION = '1.49.0';
 const DSK = () => window.matchMedia('(min-width:1100px)').matches; // Browser-Layout (Laptop/Monitor), Smartphone unverändert
 
 /* ---------- Helfer ---------- */
@@ -1278,7 +1278,7 @@ function feldRows(list) {
 function vFeld() {
   const list = S.feld.filter(f => (f.datum || '').startsWith(UI.jahr) && (f.typ === 'duengung' || f.typ === 'ernte')).sort((a, b) => a.datum < b.datum ? 1 : -1);
   const sm = (typ, was) => list.filter(f => f.typ === typ && f.was === was).reduce((a, f) => a + num(f.menge), 0);
-  return `<div class="stats" style="margin-top:8px"><div class="stats-row four"><span class="stats-h">Total ${UI.jahr}</span><span class="stat"><b>${nf(sm('duengung', 'Gülle'))}</b><span>Gülle m³</span></span><span class="stat"><b>${nf(sm('duengung', 'Mist'))}</b><span>Mist t</span></span><span class="stat"><b>${nf(sm('ernte', 'Heu'))}</b><span>Heu geerntet</span></span><span class="stat"><b>${nf(sm('ernte', 'Silage'))}</b><span>Silage geerntet</span></span></div></div>
+  return `${anaFeldChart()}<div class="stats" style="margin-top:12px"><div class="stats-row four"><span class="stats-h">Total ${UI.jahr}</span><span class="stat"><b>${nf(sm('duengung', 'Gülle'))}</b><span>Gülle m³</span></span><span class="stat"><b>${nf(sm('duengung', 'Mist'))}</b><span>Mist t</span></span><span class="stat"><b>${nf(sm('ernte', 'Heu'))}</b><span>Heu geerntet</span></span><span class="stat"><b>${nf(sm('ernte', 'Silage'))}</b><span>Silage geerntet</span></span></div></div>
   <div class="toolbar">${jahrSel()}<button class="btn pri" data-act="pdf" data-p="feld">PDF ${UI.jahr}</button></div>
   <div class="list">${feldRows(list)}</div>`;
 }
@@ -1331,6 +1331,8 @@ function vKalender() {
 }
 
 const chartW = () => { if (CW_OVR) return CW_OVR; const v = $('#view'); const w = v ? v.clientWidth - 64 : 340; return Math.max(320, Math.min(960, w || 340)); };
+// Breite eines der beiden Diagramme nebeneinander (Browser), auf dem Handy volle Breite
+const jvW = () => DSK() ? 460 : 340;
 function svgBars(series, labels, colors, h = 150) {
   const n = labels.length, W = chartW(), pad = 22, bw = (W - pad) / n;
   const tot = labels.map((_, i) => series.reduce((a, s) => a + (s[i] || 0), 0)), mx = Math.max(1, ...tot);
@@ -1404,11 +1406,39 @@ function anaLager() {
   <div class="toolbar">${jahrSel()}<button class="btn pri" data-act="form" data-f="inventur">+ Inventur</button></div>
   <div class="list">${feldRows(logs)}</div>`;
 }
+// Verlauf pro Monat (gewähltes Jahr) und Jahresvergleich, Handy untereinander, Browser nebeneinander
+const jvLeg = l => `<div class="legend">${l.map(([t, c]) => `<span><i class="sw" style="background:${c}"></i>${t}</span>`).join('')}</div>`;
+const jvPaar = (tm, m, ty, y, leg) => `<div class="jv"><div><div class="sec-t" style="margin-top:8px">${tm}</div><div class="card">${m}${leg}</div></div><div><div class="sec-t" style="margin-top:8px">${ty}</div><div class="card">${y}${leg}</div></div></div>`;
+const jvJahre = liste => { const js = jahre([liste]).sort(), v = +js[0], b = +js[js.length - 1]; return Array.from({ length: b - v + 1 }, (_, i) => String(v + i)).slice(-8); };
+// Säulen mit Werten: gestapelt (Tage) oder nebeneinander (Gülle m³ und Mist t haben verschiedene Einheiten)
+function svgWerte(series, labels, colors, { stapel = false, h = 150 } = {}) {
+  const n = labels.length, W = jvW(), bw = W / n, inn = Math.min(bw - 4, stapel ? 64 : 92), k = series.length;
+  const mx = Math.max(1, ...labels.map((_, i) => stapel ? series.reduce((a, s) => a + s[i], 0) : Math.max(...series.map(s => s[i])))), sc = (h - 34) / mx;
+  let g = `<line x1="0" x2="${W}" y1="${h - 18}" y2="${h - 18}" stroke="#E2E4DF"/>`;
+  labels.forEach((l, i) => {
+    const x0 = i * bw + (bw - inn) / 2; let y = h - 18;
+    series.forEach((s, q) => {
+      const v = s[i], hh = v * sc; if (!(v > 0)) return;
+      const w = stapel ? inn : inn / k - 1, x = stapel ? x0 : x0 + q * inn / k, top = stapel ? (y -= hh) : h - 18 - hh;
+      g += `<rect x="${x}" y="${top}" width="${w}" height="${hh}" rx="2" fill="${colors[q]}"/>`;
+      if (!stapel) g += `<text x="${x + w / 2}" y="${top - 3}" font-size="9" text-anchor="middle" fill="#5F6862">${nf(Math.round(v * 10) / 10)}</text>`;
+      else if (hh >= 11) g += `<text x="${x + w / 2}" y="${top + hh / 2 + 3.2}" font-size="9.5" font-weight="650" text-anchor="middle" fill="${q === 2 ? '#3A2A12' : '#fff'}">${v}</text>`;
+    });
+    g += `<text x="${i * bw + bw / 2}" y="${h - 4}" font-size="9" text-anchor="middle" fill="#5F6862">${l}</text>`;
+  });
+  return `<svg viewBox="0 0 ${W} ${h}" width="100%" role="img" aria-label="Diagramm">${g}</svg>`;
+}
 function anaAuslaufChart() {
   const J = UI.jahr, typs = ['Weide', 'Laufhof', 'Alp'], cols = ['#2E8B62', '#5B8FD6', '#E0A35C'];
-  const per = typs.map(() => Array(12).fill(0));
+  const per = typs.map(() => Array(12).fill(0)), js = jvJahre(S.auslauf), pj = typs.map(() => js.map(() => 0));
   auslaufTage(J).forEach(([d, a]) => { const k = typs.indexOf(a.typ); if (k >= 0) per[k][+d.slice(5, 7) - 1]++; });
-  return `<div class="sec-t" style="margin-top:8px">Tage pro Monat ${J}</div><div class="card">${svgBars(per, MON.map(m => m.slice(0, 1)), cols)}<div class="legend">${typs.map((t, i) => `<span><i class="sw" style="background:${cols[i]}"></i>${t}</span>`).join('')}</div></div>`;
+  js.forEach((y, i) => auslaufTage(y).forEach(([, a]) => { const k = typs.indexOf(a.typ); if (k >= 0) pj[k][i]++; }));
+  return jvPaar(`Tage pro Monat ${J}`, svgWerte(per, MON.map(m => m.slice(0, 1)), cols, { stapel: true }), 'Tage pro Jahr', svgWerte(pj, js, cols, { stapel: true }), jvLeg(typs.map((t, i) => [t, cols[i]])));
+}
+function anaFeldChart() {
+  const J = UI.jahr, was = ['Gülle', 'Mist'], cols = ['#5B8FD6', '#B07D45'], l = S.feld.filter(f => f.typ === 'duengung' && f.datum), js = jvJahre(l);
+  const sum = (w, p) => l.filter(f => f.was === w && f.datum.startsWith(p)).reduce((a, f) => a + num(f.menge), 0);
+  return jvPaar(`Gülle und Mist pro Monat ${J}`, svgWerte(was.map(w => MON.map((_, m) => sum(w, `${J}-${String(m + 1).padStart(2, '0')}`))), MON.map(m => m.slice(0, 1)), cols), 'Gülle und Mist pro Jahr', svgWerte(was.map(w => js.map(y => sum(w, y))), js, cols), jvLeg([['Gülle m³', cols[0]], ['Mist t', cols[1]]]));
 }
 function anaZucht() {
   const J = UI.jahr, yrs = jahre([S.ereignisse]).sort();
