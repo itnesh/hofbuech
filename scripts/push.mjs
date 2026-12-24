@@ -51,7 +51,7 @@ for (const t of tiere.filter(aktiv)) {
     if (br) { let nx = addDays(br.datum, 21); while (nx < today) nx = addDays(nx, 21); hit(nx, [1, 0], `Gepl. Brunst: ${name(t)}`); }
   }
 }
-for (const b of beh) if (b.freiAb) hit(b.freiAb, [0], `Absetzfrist endet: ${(b.tierIds || []).map(id => name(tiere.find(t => t.id === id) || {})).join(', ')} (${b.medikament || ''})`);
+for (const b of beh) if (b.freiAb) hit(b.freiAb, [0], `Absetzfrist endet: ${(b.tierIds || []).map(id => name(tiere.find(t => t.id === id) || {})).concat(b.tierText || []).join(', ')} (${b.medikament || ''})`);
 const y = today.slice(0, 4);
 for (const z of pz) {
   if (z.schnittAb) hit(`${y}-${z.schnittAb}`, [3, 0], `Schnitt erlaubt ab heute: ${z.name}`);

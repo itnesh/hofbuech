@@ -1,5 +1,5 @@
 // hofbuech - Hof-App (PWA). Daten lokal oder in Firestore (hoefe/{schluessel}/...).
-const VERSION = '1.49.1';
+const VERSION = '1.50.0';
 const DSK = () => window.matchMedia('(min-width:1100px)').matches; // Browser-Layout (Laptop/Monitor), Smartphone unverändert
 
 /* ---------- Helfer ---------- */
@@ -1175,8 +1175,12 @@ function vNachkommen(t) {
   return `<div class="sec-t">Nachkommen von ${esc(t.name || t.ohrmarke)}</div><div class="list">${k.map(x => tierRow(x)).join('')}${ext.map(e => `<button type="button" class="row" data-act="edit" data-c="ereignisse" data-id="${e.id}"><span class="av kalb">${TIC.Kalb}</span><div class="main"><span class="t">${esc(e.kalbName || 'Kalb')}${e.kalbOhrmarke ? ` <span class="om">${kurzOM(e.kalbOhrmarke)}</span>` : ''}${e.kalbGeschlecht === 'm' ? ' <span class="om">♂</span>' : ''}</span><span class="s wrap">geb. ${fmt(e.datum)} · ${e.totgeburt ? 'Totgeburt' : 'nicht mehr im Bestand'}${e.notiz ? ' · ' + esc(e.notiz) : ''}</span></div></button>`).join('')}${!k.length && !ext.length ? '<div class="empty">Keine Nachkommen erfasst.</div>' : ''}</div>`;
 }
 function behRows(list) {
-  return list.length ? list.map(b => `<button type="button" class="row" data-act="edit" data-c="behandlungen" data-id="${b.id}"><div class="main"><span class="t">${esc(b.medikament || '-')}${b.grund ? ' · ' + esc(b.grund) : ''}</span><span class="s">${esc(tierListe(b.tierIds, b.datum))} · ${esc([b.menge, b.durch].filter(Boolean).join(' · '))}${(b.dokIds || []).length ? ` · ${b.dokIds.length} Dok.` : ''}</span></div><div class="r">${fmt(b.datum)}${b.bis && b.bis !== b.datum ? '<br><span class="small muted">bis ' + fmt(b.bis) + '</span>' : ''}<br>${b.fristOffen ? '<span class="pill warn">Frist offen</span>' : b.freiAb && b.freiAb > today() ? `<span class="pill warn">frei ab ${fmtS(b.freiAb)}</span>` : `<span class="pill">frei</span>`}</div></button>`).join('') : '<div class="empty">Keine Behandlungen.</div>';
+  return list.length ? list.map(b => `<button type="button" class="row" data-act="edit" data-c="behandlungen" data-id="${b.id}"><div class="main"><span class="t">${esc(b.medikament || '-')}${b.grund ? ' · ' + esc(b.grund) : ''}</span><span class="s">${esc([behTiere(b, b.datum), b.menge, b.durch].filter(Boolean).join(' · '))}${(b.dokIds || []).length ? ` · ${b.dokIds.length} Dok.` : ''}</span></div><div class="r">${fmt(b.datum)}${b.bis && b.bis !== b.datum ? '<br><span class="small muted">bis ' + fmt(b.bis) + '</span>' : ''}<br>${b.fristOffen ? '<span class="pill warn">Frist offen</span>' : b.freiAb && b.freiAb > today() ? `<span class="pill warn">frei ab ${fmtS(b.freiAb)}</span>` : `<span class="pill">frei</span>`}</div></button>`).join('') : '<div class="empty">Keine Behandlungen.</div>';
 }
+// Behandelte Tiere, dazu tierText = Tiere aus alten Journalen, die nicht (mehr) in Hofpuls erfasst sind
+const behText = b => (b.tierText || '').split(',').map(x => x.trim()).filter(Boolean);
+const behTiere = (b, d) => [(b.tierIds || []).length ? tierListe(b.tierIds, d) : '', ...behText(b)].filter(Boolean).join(', ');
+const behAnz = b => (b.tierIds || []).length + behText(b).length;
 function tierListe(ids = [], d) { if (alleTiere(ids, d)) return `Alle Tiere (${ids.length})`; return ids.length > 3 ? `${ids.length} Tiere` : ids.map(tName).join(', '); }
 function vTierBeh(t) {
   const list = S.behandlungen.filter(b => (b.tierIds || []).includes(t.id)).sort((a, b) => a.datum < b.datum ? 1 : -1);
@@ -1202,9 +1206,9 @@ function vJournale() {
   if (UI.jTab === 'kamera') return tabs + anaKamera();
   const list = S.behandlungen.filter(b => (b.datum || '').startsWith(UI.jahr)).sort((a, b) => a.datum < b.datum ? 1 : -1);
   const offen = S.behandlungen.filter(b => b.freiAb && b.freiAb > today());
-  return `${tabs}
-  ${offen.length ? `<div class="note" style="margin-bottom:12px">${offen.length} laufende Absetzfrist(en), letzte endet ${fmt(offen.map(b => b.freiAb).sort().pop())}</div>` : ''}
-  <div class="stats"><div class="stats-row"><span class="stats-h">${UI.jahr}</span><span class="stat"><b>${list.length}</b><span>Behandlungen</span></span><span class="stat"><b>${list.reduce((a, b) => a + (b.tierIds || []).length, 0)}</b><span>Tierbehandl.</span></span><span class="stat"><b>${offen.length}</b><span>Fristen offen</span></span></div></div>
+  return `${tabs}${anaBehChart()}
+  ${offen.length ? `<div class="note" style="margin-top:12px">${offen.length} laufende Absetzfrist(en), letzte endet ${fmt(offen.map(b => b.freiAb).sort().pop())}</div>` : ''}
+  <div class="stats"><div class="stats-row"><span class="stats-h">${UI.jahr}</span><span class="stat"><b>${list.length}</b><span>Behandlungen</span></span><span class="stat"><b>${list.reduce((a, b) => a + behAnz(b), 0)}</b><span>Tierbehandl.</span></span><span class="stat"><b>${offen.length}</b><span>Fristen offen</span></span></div></div>
   <div class="toolbar">${jahrSel()}<button class="btn pri" data-act="pdf" data-p="beh">PDF ${UI.jahr}</button></div>
   <div class="list">${behRows(list)}</div>`;
 }
@@ -1301,7 +1305,7 @@ function kalItems(from, to) {
   const it = [];
   for (const e of S.ereignisse) { const [a, b] = evLabel(e); it.push({ d: e.datum, k: a, n: tName(e.tierId), s: b, id: e.tierId, c: e.typ === 'abkalbung' ? 'green' : e.typ === 'besamung' ? 'blue' : 'warn', cat: e.typ === 'abkalbung' ? 'abkalbung' : 'zucht' }); }
   for (const e of S.ereignisse) if (e.typ === 'synchro' && e.entOk) it.push({ d: e.entOk, k: 'Spirale entfernt', n: tName(e.tierId), s: syZ(e.entOkT), id: e.tierId, c: 'warn', cat: 'zucht' });
-  for (const b of S.behandlungen) it.push({ d: b.datum, k: 'Behandlung', n: tierListe(b.tierIds), s: [b.medikament, b.grund, b.menge, b.freiAb ? 'frei ab ' + fmtS(b.freiAb) : ''].filter(Boolean).join(' · '), c: 'red', link: '#/journale', cat: 'behandlung' });
+  for (const b of S.behandlungen) it.push({ d: b.datum, k: 'Behandlung', n: behTiere(b), s: [b.medikament, b.grund, b.menge, b.freiAb ? 'frei ab ' + fmtS(b.freiAb) : ''].filter(Boolean).join(' · '), c: 'red', link: '#/journale', cat: 'behandlung' });
   for (const f of S.feld) if (FELD[f.typ]) it.push({ d: f.datum, k: fL(f), n: fSub(f), s: [num(f.menge) ? nf(num(f.menge)) + ' ' + fE(f) : '', f.notiz].filter(Boolean).join(' · '), c: 'grey', cat: 'feld', ft: f.typ });
   for (const a of S.auslauf) it.push({ d: a.datum, k: 'Herde', n: ortTxt(a), s: a.notiz || '', c: 'grey', cat: 'auslauf' });
   for (const t of S.tiere) { if (t.geburt && t.zugang === t.geburt) continue; if (t.zugang) it.push({ d: t.zugang, k: 'Zugang', n: t.name || t.ohrmarke, id: t.id, c: 'grey', cat: 'tiere' }); }
@@ -1434,6 +1438,11 @@ function anaAuslaufChart() {
   auslaufTage(J).forEach(([d, a]) => { const k = typs.indexOf(a.typ); if (k >= 0) per[k][+d.slice(5, 7) - 1]++; });
   js.forEach((y, i) => auslaufTage(y).forEach(([, a]) => { const k = typs.indexOf(a.typ); if (k >= 0) pj[k][i]++; }));
   return jvPaar(`Tage pro Monat ${J}`, svgWerte(per, MON.map(m => m.slice(0, 1)), cols, { stapel: true }), 'Tage pro Jahr', svgWerte(pj, js, cols, { stapel: true }), jvLeg(typs.map((t, i) => [t, cols[i]])));
+}
+function anaBehChart() {
+  const J = UI.jahr, cols = ['#2E8B62', '#E0A35C'], l = S.behandlungen.filter(b => b.datum), js = jvJahre(l);
+  const reihen = ps => [ps.map(p => l.filter(b => b.datum.startsWith(p)).length), ps.map(p => l.filter(b => b.datum.startsWith(p)).reduce((a, b) => a + behAnz(b), 0))];
+  return jvPaar(`Behandlungen pro Monat ${J}`, svgWerte(reihen(MON.map((_, m) => `${J}-${String(m + 1).padStart(2, '0')}`)), MON.map(m => m.slice(0, 1)), cols), 'Behandlungen pro Jahr', svgWerte(reihen(js), js, cols), jvLeg([['Behandlungen', cols[0]], ['Behandelte Tiere', cols[1]]]));
 }
 function anaFeldChart() {
   const J = UI.jahr, was = ['Gülle', 'Mist'], cols = ['#5B8FD6', '#B07D45'], l = S.feld.filter(f => f.typ === 'duengung' && f.datum), js = jvJahre(l);
@@ -2377,7 +2386,7 @@ function openForm(key, rec = null, pre = {}) {
     // Pflichtfelder
     if (def.fields.some(f => f.t === 'date' && !['geburt', 'zugang', 'bis', 'faellig'].includes(f.k)) && def.fields.filter(f => f.t === 'date' && !['geburt', 'zugang', 'bis', 'faellig'].includes(f.k)).some(f => !o[f.k])) return toast('Datum fehlt');
     if (def.fields.some(f => f.t === 'termin' && !o[f.k])) return toast('Datum fehlt');
-    if ('tierIds' in o && !o.tierIds.length) return toast('Mindestens ein Tier wählen');
+    if ('tierIds' in o && !o.tierIds.length && !(rec && rec.tierText)) return toast('Mindestens ein Tier wählen');
     if (def.typ === 'inventur' && (o.menge === '' || isNaN(+o.menge) || +o.menge < 0)) return toast('Gezählten Bestand eingeben');
     if (def.fields.some(f => f.req && f.t === 'sign' && !o[f.k])) return toast('Unterschrift fehlt');
     if ('tierId' in o && !o.tierId && !def.fields.find(f => f.k === 'tierId').opt) return toast('Tier wählen');
@@ -2547,6 +2556,7 @@ async function pdf(p, id, J = UI.jahr) {
     list.forEach(b => {
       const zeile = tier => { body.push([fmt(b.datum), fmt(b.bis || b.datum), tier, (b.grund || '') + (anhNr[b.id] ? `\nAnhang ${anhNr[b.id].length > 1 ? anhNr[b.id][0] + '-' + anhNr[b.id].at(-1) : anhNr[b.id][0]}` : ''), [b.medikament, b.menge].filter(Boolean).join(' · '), String(b.frist ?? ''), fmt(freiCalc(b)), fmt(b.erfasst || (b.geaendert ? iso(new Date(b.geaendert)) : '')), b.durch || '', '']); sig.push(b.unterschrift || ''); };
       if (p !== 'behTier' && alleTiere(b.tierIds, b.datum)) return zeile(`Alle Tiere (${(b.tierIds || []).length})`);
+      if (p !== 'behTier') behText(b).forEach(zeile);
       (b.tierIds || []).filter(t => p !== 'behTier' || t === id).forEach(tid => { const t = tierById(tid); zeile(`${t ? t.name || '' : '?'}${t && t.ohrmarke ? '\n' + t.ohrmarke : ''}`); });
     });
     pdfTabelle(doc, y, ['Beh. von', 'Beh. bis', 'Tier (Name / Nr.)', 'Behandlungsgrund', 'Arzneimittel', 'Absetzfrist Fleisch (Tage)', 'Freigabe Fleisch', 'Erfasst', 'Name', 'Unterschrift'], body, {
@@ -2561,7 +2571,7 @@ async function pdf(p, id, J = UI.jahr) {
       const pw = doc.internal.pageSize.getWidth(), ph = doc.internal.pageSize.getHeight();
       doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.setTextColor(0); doc.text(`Anhang ${i + 1}`, 10, 13);
       doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5);
-      doc.text(doc.splitTextToSize(`Behandlung ${fmt(b.datum)}${b.bis && b.bis !== b.datum ? ' - ' + fmt(b.bis) : ''} · ${[b.medikament, b.grund].filter(Boolean).join(' · ')} · ${tierListe(b.tierIds, b.datum)}`, pw - 20), 10, 18.5);
+      doc.text(doc.splitTextToSize(`Behandlung ${fmt(b.datum)}${b.bis && b.bis !== b.datum ? ' - ' + fmt(b.bis) : ''} · ${[b.medikament, b.grund].filter(Boolean).join(' · ')} · ${behTiere(b, b.datum)}`, pw - 20), 10, 18.5);
       doc.setDrawColor(31, 77, 54); doc.setLineWidth(0.4); doc.line(10, 22, pw - 10, 22);
       if (!x || !x.data) { doc.text('Dokument konnte nicht geladen werden.', 10, 30); continue; }
       const mw = pw - 20, mh = ph - 22 - 14, sc = Math.min(mw / x.w, mh / x.h), iw = x.w * sc, ih = x.h * sc;
@@ -3027,19 +3037,18 @@ async function behImport(file) {
     const von = parseDatum(col(r, 'von', 'behandlung von', 'datum')); if (!von) return;
     const bis = parseDatum(col(r, 'bis')), txt = String(col(r, 'tiere', 'tier')).trim();
     let ids = [], offen = [];
-    if (!txt || /^alle/i.test(txt)) ids = aktiveTiere(von).map(t => t.id);
+    if (!txt || /^alle/i.test(txt)) { ids = aktiveTiere(von).map(t => t.id); if (!ids.length) offen.push('Alle Tiere'); }
     else txt.split(/[,;\n]/).map(x => x.trim()).filter(Boolean).forEach(x => { const t = S.tiere.find(t => (t.name || '').toLowerCase() === x.toLowerCase() || (normOM(t.ohrmarke) && normOM(t.ohrmarke) === normOM(x)) || (x.length >= 4 && normOM(t.ohrmarke).endsWith(normOM(x)))); if (t) ids.push(t.id); else offen.push(x); });
-    if (offen.length) fehler.push(`Zeile ${i + 2}: nicht gefunden ${offen.join(', ')}`);
-    if (!ids.length) return;
+    if (offen.length) fehler.push(`Zeile ${i + 2} (${fmt(von)}): ${offen.join(', ')} nicht im Tierbestand, wird nur als Text übernommen`);
     const frist = num(col(r, 'absetzfrist'));
-    neu.push({ tierIds: [...new Set(ids)], datum: von, bis: bis && bis > von ? bis : '', grund: String(col(r, 'behandlungsgrund', 'grund')).trim(), medikament: String(col(r, 'arzneimittel', 'medikament')).trim(), menge: String(col(r, 'dosis', 'menge')).trim(), frist, freiAb: addDays(bis && bis > von ? bis : von, frist), erfasst: parseDatum(col(r, 'erfasst')) || von, durch: String(col(r, 'name')).trim(), notiz: String(col(r, 'notiz')).trim() });
+    neu.push({ tierIds: [...new Set(ids)], ...(offen.length ? { tierText: offen.join(', ') } : {}), datum: von, bis: bis && bis > von ? bis : '', grund: String(col(r, 'behandlungsgrund', 'grund')).trim(), medikament: String(col(r, 'arzneimittel', 'medikament')).trim(), menge: String(col(r, 'dosis', 'menge')).trim(), frist, freiAb: addDays(bis && bis > von ? bis : von, frist), erfasst: parseDatum(col(r, 'erfasst')) || von, durch: String(col(r, 'name')).trim(), notiz: String(col(r, 'notiz')).trim() });
   });
   const dup = b => S.behandlungen.some(x => x.datum === b.datum && (x.medikament || '').toLowerCase() === b.medikament.toLowerCase());
   const imp = neu.filter(b => !dup(b));
   openSheet('Behandlungen-Import', `
     <div class="note blue small">${imp.length} neu · ${neu.length - imp.length} schon vorhanden (gleiches Datum + Arzneimittel, wird übersprungen)</div>
     ${fehler.length ? `<div class="note small" style="margin-top:8px">${fehler.map(esc).join('<br>')}</div>` : ''}
-    <div class="list" style="margin-top:8px">${imp.map(b => `<div class="row"><div class="main"><span class="t">${esc(b.medikament || '-')} · ${esc(b.grund)}</span><span class="s">${esc(tierListe(b.tierIds))} · frei ab ${fmt(b.freiAb)}</span></div><span class="r">${fmt(b.datum)}</span></div>`).join('')}</div>
+    <div class="list" style="margin-top:8px">${imp.map(b => `<div class="row"><div class="main"><span class="t">${esc(b.medikament || '-')} · ${esc(b.grund)}</span><span class="s">${esc(behTiere(b, b.datum))} · frei ab ${fmt(b.freiAb)}</span></div><span class="r">${fmt(b.datum)}</span></div>`).join('')}</div>
     <p class="small muted">Importierte Einträge haben keine Unterschrift. Diese pro Eintrag nachtragen.</p>`,
     { saveLabel: 'Importieren', onSave: () => { imp.forEach(b => put('behandlungen', b)); toast(`${imp.length} Behandlungen importiert`); closeSheet(); } });
 }
