@@ -1,5 +1,5 @@
 // hofbuech - Hof-App (PWA). Daten lokal oder in Firestore (hoefe/{schluessel}/...).
-const VERSION = '1.49.0';
+const VERSION = '1.49.1';
 const DSK = () => window.matchMedia('(min-width:1100px)').matches; // Browser-Layout (Laptop/Monitor), Smartphone unverändert
 
 /* ---------- Helfer ---------- */
@@ -2609,15 +2609,13 @@ async function pdf(p, id, J = UI.jahr) {
     const rows = pzs.map(z => ({ label: z, cell: d => { const e = aus.filter(f => f.datum === d && (f.parzelle || '(ohne Parzelle)') === z); if (!e.length) return null; const g = e.some(f => f.was === 'Gülle'), m = e.some(f => f.was === 'Mist'); return { t: e.map(f => f._id).join(','), fill: g && m ? [225, 225, 225] : g ? GF : MF }; } }));
     const title = `Wiesenjournal ${J}`, doc = await pdfQuer();
     const inQ = qs => aus.filter(f => qs.some(q => { const [v, b] = qVonBis(J, q); return f.datum >= v && f.datum <= b; }));
-    const N = 3; // Einträge pro Legendenzeile
-    const legH = qs => { const n = inQ(qs).length; return n ? 6 + (Math.ceil(n / N) + 1) * 4.3 : 6; };
+    const legH = qs => { const n = inQ(qs).length; return n ? 6 + (n + 1) * 5.1 : 6; }; // eine Zeile pro ID
     const legende = (qs, y) => {
       doc.setFont('helvetica', 'bold'); doc.setFontSize(7); doc.setTextColor(0); doc.text('Austräge (ID)', 10, y + 2.6);
       doc.setFont('helvetica', 'normal'); doc.setFillColor(...GF); doc.rect(32, y + 0.4, 3, 3, 'F'); doc.text('Gülle', 36.5, y + 2.6); doc.setFillColor(...MF); doc.rect(48, y + 0.4, 3, 3, 'F'); doc.text('Mist', 52.5, y + 2.6);
       const e = inQ(qs); if (!e.length) { doc.text('Keine Austräge in diesem Zeitraum.', 64, y + 2.6); return; }
-      const body = []; for (let i = 0; i < e.length; i += N) { const r = []; for (let k = 0; k < N; k++) { const f = e[i + k]; r.push(...(f ? [f._id, fmt(f.datum), f.parzelle || '', f.was || '', `${nf(num(f.menge))} ${fE(f).replace('³', '3')}`] : ['', '', '', '', ''])); } body.push(r); }
-      const cs = {}; for (let k = 0; k < N; k++) { cs[k * 5] = { cellWidth: 8, halign: 'center', fontStyle: 'bold', fillColor: [222, 233, 226] }; cs[k * 5 + 1] = { cellWidth: 16 }; cs[k * 5 + 3] = { cellWidth: 11 }; cs[k * 5 + 4] = { cellWidth: 15, halign: 'right' }; }
-      pdfTabelle(doc, y + 5, Array(N).fill(['ID', 'Datum', 'Parzelle', 'Art', 'Menge']).flat(), body, { kopf: () => pdfKopf(doc, title, true), at: { columnStyles: cs } });
+      pdfTabelle(doc, y + 5, ['ID', 'Datum', 'Parzelle', 'Art', 'Menge'], e.map(f => [f._id, fmt(f.datum), f.parzelle || '', f.was || '', `${nf(num(f.menge))} ${fE(f).replace('³', '3')}`]), {
+        kopf: () => pdfKopf(doc, title, true), at: { tableWidth: 120, columnStyles: { 0: { cellWidth: 10, halign: 'center', fontStyle: 'bold', fillColor: [222, 233, 226] }, 1: { cellWidth: 22 }, 2: { cellWidth: 46 }, 3: { cellWidth: 20 }, 4: { cellWidth: 22, halign: 'right' } } } });
     };
     pdfJahrMatrix(doc, title, J, rows, legende, legH);
     pdfFuss(doc);
