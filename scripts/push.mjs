@@ -74,6 +74,12 @@ const alpIst = aus.some(a => a.typ === 'Alp' && a.datum.startsWith(y));
 if (!alpIst) hit(`${y}-${set.alpVon}`, [7, 0], 'Alpauffahrt (geplant)');
 hit(`${y}-${set.alpBis}`, [7, 0], 'Alpabfahrt (geplant)');
 
+// 1. Januar: Journale des Vorjahres als PDF speichern (Band auf der Startseite, gleiche Schlüssel wie JPDF in app.js)
+if (today.endsWith('-01-01')) {
+  const ok = (set.journalPdf || {})[String(+y - 1)] || {};
+  if (['beh', 'auslaufJahr', 'feld'].some(k => !ok[k])) { msgs.push(`Journale ${+y - 1} als PDF speichern: Behandlungsjournal, Auslaufjournal, Wiesenjournal`); ziel = './#/start'; }
+}
+
 if (TEST && !msgs.length) msgs.push('Test: Push funktioniert.');
 console.log(today, 'Termine', msgs.length, 'Geräte', geraete.length); detail(msgs);
 if (!msgs.length || !geraete.length) process.exit(0);

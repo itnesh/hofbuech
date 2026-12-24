@@ -1,5 +1,5 @@
 // hofbuech - Hof-App (PWA). Daten lokal oder in Firestore (hoefe/{schluessel}/...).
-const VERSION = '1.47.0';
+const VERSION = '1.48.0';
 const DSK = () => window.matchMedia('(min-width:1100px)').matches; // Browser-Layout (Laptop/Monitor), Smartphone unverändert
 
 /* ---------- Helfer ---------- */
@@ -219,6 +219,7 @@ function agenda(tage = 150) {
     it.push(...pzRegeln(y));
     for (const { a, d: fd } of aufgabenOffen(y)) it.push({ d: fd, k: a.objekt ? `Labiola ${labName(labNr(a.objekt))}` : 'Labiola', n: labTitel(a, y), c: fd < d ? 'red' : 'warn', keep: fd < d, link: '#/labiola', cat: 'labiola' });
   }
+  for (const y of [+d.slice(0, 4), +d.slice(0, 4) + 1]) if (y > JPDF_AB && !jpdfFertig(String(y - 1))) it.push({ d: `${y}-01-01`, k: 'Journale als PDF', n: `Jahr ${y - 1} speichern`, c: 'blue', link: '#/start', cat: 'feld', fix: true });
   return it.filter(x => (x.keep || x.d >= addDays(d, -2)) && x.d <= end).sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0);
 }
 function mmtt(x) { const t = String(x || '').trim(); let m = t.match(/^(\d{1,2})\.(\d{1,2})\.?$/); if (m) return `${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`; m = t.match(/^(\d{1,2})-(\d{1,2})$/); return m ? `${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}` : ''; }
@@ -454,6 +455,21 @@ function itemRow(x, rel = true) {
   return `<${tag} class="row one"><i class="bar ${x.c}"></i><div class="main"><span class="t1"><span class="hd">${esc(head)}</span>${x.verbot ? IC_VERBOT : ''}${x.alp ? IC_ALP : ''}${x.plan ? '<span class="pr">Prognose</span>' : ''}${x.s ? ` <span class="ex">${esc(x.s)}</span>` : ''}</span></div><small class="rt">${right}</small></${href ? 'a' : 'div'}>`;
 }
 function agendaRows(items) { return items.map(x => itemRow(x)).join(''); }
+// Jahresabschluss: ab 1. Januar die drei Journale des Vorjahres als PDF speichern (erstmals 01.01.2027 für 2026).
+// Das Band bleibt, bis alle drei gespeichert sind. Ablage: einstellungen/main, journalPdf[Jahr][Journal] = Datum
+const JPDF = [['beh', 'Behandlungsjournal'], ['auslaufJahr', 'Auslaufjournal (Weide)'], ['feld', 'Wiesenjournal']], JPDF_AB = 2026;
+const jpdfOk = J => (S.set.journalPdf || {})[J] || {};
+const jpdfFertig = J => JPDF.every(([k]) => jpdfOk(J)[k]);
+function jpdfBand() {
+  const J = String(+today().slice(0, 4) - 1); if (!S.loaded.set || +J < JPDF_AB || jpdfFertig(J)) return '';
+  const ok = jpdfOk(J);
+  return `<div class="band blue bk-band"><div class="tk-k"><b>Journale ${J} als PDF speichern</b></div>${JPDF.map(([k, l]) => `<div class="tk-t"><div class="tk-n"><b>${l}</b>${ok[k] ? `<span>gespeichert ${fmtS(ok[k])}</span>` : ''}</div><div class="bk-b"><button type="button" class="chip" data-act="jpdf" data-p="${k}" data-j="${J}">${ok[k] ? 'Nochmals' : 'PDF'}</button></div></div>`).join('')}</div>`;
+}
+async function jpdfSpeichern(p, J) {
+  if (!await pdf(p, undefined, J)) return;
+  const alle = S.set.journalPdf || {};
+  W.setSettings({ ...S.set, journalPdf: { ...alle, [J]: { ...(alle[J] || {}), [p]: today() } } }); toast('PDF gespeichert');
+}
 function vStart() {
   const k = kpis(), L = lager();
   if (!S.tiere.length) {
@@ -466,8 +482,8 @@ function vStart() {
   const lateRow = late.length ? `<a class="row one" href="#/labiola"><i class="bar red"></i><div class="main"><span class="t1"><span class="hd">${late.length} Labiola-Pendenzen überfällig</span></span></div><small class="rt">›</small></a>` : '';
   const dem = `<div class="sec-t">Demnächst (60 Tage)</div>
   <div class="list">${lateRow}${ag.length ? agendaRows(ag) : '<div class="empty">Nichts geplant. Brunst und Besamung erfassen, dann erscheinen hier die nächsten Termine.</div>'}</div>`;
-  if (DSK()) return `${ckBand()}${fgBand()}${wqBand()}${kam}${wetterZeile(true)}<div class="dsk-start"><div class="dsk-l">${herdeBanner()}${kpiBlock(k, false, L)}${dashCharts()}</div><div class="dsk-r">${startKal()}</div></div>`;
-  return `${wetterZeile()}${ckBand()}${fgBand()}${wqBand()}${kam}${herdeBanner()}${kpiBlock(k, false, L)}
+  if (DSK()) return `${jpdfBand()}${ckBand()}${fgBand()}${wqBand()}${kam}${wetterZeile(true)}<div class="dsk-start"><div class="dsk-l">${herdeBanner()}${kpiBlock(k, false, L)}${dashCharts()}</div><div class="dsk-r">${startKal()}</div></div>`;
+  return `${wetterZeile()}${jpdfBand()}${ckBand()}${fgBand()}${wqBand()}${kam}${herdeBanner()}${kpiBlock(k, false, L)}
   ${dem}`;
 }
 // Startseite Browser: frei wählbare Diagramme (Einstellung je nach Jahreszeit)
@@ -1292,7 +1308,7 @@ function kalItems(from, to) {
   for (const t of S.tiere) if (t.abgang) it.push({ d: t.abgang, k: 'Abgang', n: t.name || t.ohrmarke, s: t.abgangGrund || '', id: t.id, c: 'grey', cat: 'tiere' });
   for (const a of labUnik()) for (const [y, dt] of Object.entries(a.erledigt || {})) it.push({ d: dt, k: 'Erledigt', n: a.titel, s: a.objekt || '', c: 'green', link: '#/labiola', cat: 'labiola' });
   for (const p of S.lprotokoll) it.push({ d: p.datum, k: 'Labiola-Schnitt', n: p.objekt, s: [p.teil, p.art, p.notiz].filter(Boolean).join(' · '), c: 'green', link: '#/labiola', cat: 'labiola' });
-  it.push(...agenda(800).map(x => ({ ...x, plan: true })));
+  it.push(...agenda(800).map(x => ({ ...x, plan: !x.fix })));
   const cy = +today().slice(0, 4);
   for (let y = +from.slice(0, 4); y <= +to.slice(0, 4); y++) if (y < cy) it.push(...pzRegeln(y).map(x => ({ ...x, plan: true })));
   return it.filter(x => x.d && x.d >= from && x.d <= to).sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0);
@@ -2402,8 +2418,8 @@ async function pdfAusgabe(doc, title, fname) {
   const blob = doc.output('blob');
   const file = new File([blob], fname, { type: 'application/pdf' });
   const touch = matchMedia('(pointer:coarse)').matches;
-  if (touch && navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title }); return; } catch (e) { if (e.name === 'AbortError') return; } }
-  doc.save(fname);
+  if (touch && navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title }); return true; } catch (e) { if (e.name === 'AbortError') return false; } }
+  doc.save(fname); return true;
 }
 /* Querformat-Journale: Kopf, Quartals-Matrix, Seitenfuss */
 async function pdfQuer() { const J = await getPdf(); return new J({ orientation: 'landscape', unit: 'mm', format: 'a4' }); }
@@ -2491,8 +2507,7 @@ function pdfJahrMatrix(doc, title, J, rows, legende = null, legH = () => 0) {
   }
 }
 const tLabel = id => { const t = tierById(id); return t ? `${t.name || ''}${t.ohrmarke ? ' (' + t.ohrmarke + ')' : ''}` : '?'; };
-async function pdf(p, id) {
-  const J = UI.jahr;
+async function pdf(p, id, J = UI.jahr) {
   if (p === 'beh' || p === 'behTier') {
     const list = S.behandlungen.filter(b => p === 'behTier' ? (b.tierIds || []).includes(id) : (b.datum || '').startsWith(J)).sort((a, b) => a.datum < b.datum ? -1 : 1);
     const title = p === 'behTier' ? `Behandlungsjournal ${tName(id)}` : `Behandlungsjournal ${J}`;
@@ -3062,6 +3077,7 @@ document.addEventListener('click', e => {
   else if (a === 'kalzu') { e.preventDefault(); UI.kalMonat = el.dataset.v; UI.kalZeit = 'monat'; UI.kalTag = ''; render(); }
   else if (a === 'kalmon') { const [y, m] = UI.kalMonat.split('-').map(Number); const st = location.hash.startsWith('#/kalender') ? ({ quartal: 3, jahr: 12 })[UI.kalZeit] || 1 : 1; const d = new Date(y, m - 1 + Number(el.dataset.v) * st, 1); UI.kalMonat = iso(d).slice(0, 7); UI.kalTag = ''; render(); }
   else if (a === 'pdf') { el.disabled = true; pdf(el.dataset.p, el.dataset.id).catch(showErr).finally(() => el.disabled = false); }
+  else if (a === 'jpdf') { el.disabled = true; jpdfSpeichern(el.dataset.p, el.dataset.j).catch(showErr).finally(() => el.disabled = false); }
   else if (a === 'backup') { const d = { version: VERSION, exportiert: new Date().toISOString(), set: S.set }; COLLS.forEach(c => d[c] = S[c]); const b = new Blob([JSON.stringify(d, null, 1)], { type: 'application/json' }); const u = URL.createObjectURL(b); const l = document.createElement('a'); l.href = u; l.download = `hofpuls_backup_${today()}.json`; l.click(); setTimeout(() => URL.revokeObjectURL(u), 2000); }
   else if (a === 'ausbchart') ausbChart(el.dataset.id, el.dataset.tag || '');
   else if (a === 'ausbtag') ausbTag(el.dataset.tag);
