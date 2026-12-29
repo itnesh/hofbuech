@@ -1,5 +1,5 @@
 // hofbuech - Hof-App (PWA). Daten lokal oder in Firestore (hoefe/{schluessel}/...).
-const VERSION = '1.50.0';
+const VERSION = '1.51.0';
 const DSK = () => window.matchMedia('(min-width:1100px)').matches; // Browser-Layout (Laptop/Monitor), Smartphone unverändert
 
 /* ---------- Helfer ---------- */
@@ -158,6 +158,14 @@ function kategorie(t, d = today()) {
   const m = alterMt(t, d);
   if (m !== null && m < S.set.kalbMonate) return 'Kalb';
   return 'Rind';
+}
+// Kalb: letzter Tag, an dem das Tier noch unter 8 Monate alt ist (danach kein Kalbfleisch mehr). null = kein Kalb unter 8 Monaten
+const SCHLACHT_MT = 8;
+function schlachtBis(t, d = today()) {
+  const m = alterMt(t, d);
+  if (m === null || m < 0 || m >= SCHLACHT_MT) return null;
+  const g = pd(t.geburt), z = new Date(g.getFullYear(), g.getMonth() + SCHLACHT_MT, 1), letzter = new Date(z.getFullYear(), z.getMonth() + 1, 0).getDate();
+  return g.getDate() > letzter ? iso(new Date(z.getFullYear(), z.getMonth(), letzter)) : addDays(iso(new Date(z.getFullYear(), z.getMonth(), g.getDate())), -1);
 }
 function lakt(t, d = today()) {
   if (t.geschlecht !== 'w') return null;
@@ -624,6 +632,8 @@ function tierRow(t, d = today()) {
   else if (f) pill = `<span class="pill warn">Frist ${fmtS(f.freiAb)}</span>`;
   else if (l && l.status === 'Spirale') pill = '<span class="pill spi">Spirale</span>';
   else if (l) pill = l.status === 'Besamt' ? `<span class="pill ${inAlp(l.erwartet) ? 'red' : 'blue'}">Abk. ${fmtS(l.erwartet)}</span>` : l.status === 'Abgekalbt' ? `<span class="pill">Abgekalbt</span>` : `<span class="pill grey">Unbesamt</span>`;
+  const sb = aktiv(t) ? schlachtBis(t, d) : null;
+  if (sb) pill = `<span class="pills">${pill}<span class="pill blue" title="Spätester Schlachttermin, letzter Tag unter ${SCHLACHT_MT} Monaten">Schl. bis ${fmtS(sb)}</span></span>`;
   const m = alterMt(t);
   const hl = aktiv(t) && l && ((l.status === 'Unbesamt' && (m === null || m >= S.set.unbesamtAb)) || (l.status === 'Besamt' && diff(d, l.erwartet) <= S.set.baldTage));
   const trg = l && l.status === 'Besamt';

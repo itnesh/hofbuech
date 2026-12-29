@@ -105,6 +105,7 @@ main{max-width:1040px;margin:0 auto;padding:4px 16px calc(116px + var(--safe-b))
 .pill.blue{background:var(--blueT);color:var(--blue)}
 .pill.red{background:var(--redT);color:var(--red)}
 .pill.grey{background:var(--grey);color:var(--muted)}
+.pills{display:flex;flex-direction:column;align-items:flex-end;gap:3px;flex-shrink:0}
 
 /* Controls */
 .btn{border:0;background:var(--card);box-shadow:var(--shadow);border-radius:13px;min-height:44px;padding:0 16px;font-weight:600;font-size:13px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;color:var(--ink)}
