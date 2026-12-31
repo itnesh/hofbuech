@@ -1,5 +1,5 @@
 // hofbuech - Hof-App (PWA). Daten lokal oder in Firestore (hoefe/{schluessel}/...).
-const VERSION = '1.53.1';
+const VERSION = '1.53.2';
 const DSK = () => window.matchMedia('(min-width:1100px)').matches; // Browser-Layout (Laptop/Monitor), Smartphone unverändert
 
 /* ---------- Helfer ---------- */
@@ -2004,7 +2004,8 @@ function anaKamera() {
 
 // Wasserstand: eine Linie pro Jahr (sensoren/wasserstand_jahre vom Hintergrund-Job, laufendes Jahr zusätzlich aus serie365)
 const JV_AB = '2022'; // 2021 ist unvollständig (155 Tage) und bleibt weg (Entscheid Matthias)
-const JV_COL = ['#2E8B62', '#3E7CB1', '#E0A35C', '#7A5A9E', '#A3312A', '#8A918C', '#16201B', '#B8A04A'];
+const JV_COL = ['#2E8B62', '#3E7CB1', '#E0A35C', '#7A5A9E', '#A3312A', '#8A918C', '#16201B', '#B8A04A']
+  .map((c, i) => c + ['FF', 'BF', '8C', '66', '47', '38', '2E', '26'][i]); // je neuer desto kräftiger, je älter desto transparenter
 function wsJahre(sx) {
   const D = S.sensoren.find(s => s.id === 'wasserstand_jahre'); if (!D || !D.jahre) return '';
   const J = {}; for (const y of Object.keys(D.jahre)) J[y] = [...D.jahre[y]];
