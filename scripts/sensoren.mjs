@@ -39,8 +39,8 @@ async function batterie(deviceId) {
 // Ganzes Jahr aus der akenza DB: POST mit skip (GET liefert unabhängig vom Enddatum immer nur die neusten 2000 Messungen).
 // Läuft einmal pro Gerät (Feld histVoll in Firestore), danach reicht stündlich die GET-Abfrage. Bei Fehler null, nächster Lauf versucht es wieder.
 const HIST_VOLL = 1;
-async function jahrLaden(deviceId, name) {
-  const gt = new Date(now - 366 * 864e5).toISOString(), seen = new Set(), arr = [];
+async function jahrLaden(deviceId, name, von = now - 366 * 864e5) {
+  const gt = new Date(von).toISOString(), seen = new Set(), arr = [];
   for (let seite = 0, skip = 0; seite < 60; seite++) {
     const r = await fetch(`https://api.akenza.io/v3/devices/${deviceId}/query`, { method: 'POST', headers: { 'x-api-key': set.akenzaKey, accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify({ topic: 'measurement', timestamp: { gt }, limit: 2000, skip }) });
     if (!r.ok) { console.log(name, 'Jahr laden HTTP', r.status, 'Seite', seite + 1); return null; }
@@ -115,6 +115,25 @@ async function akenza(id, deviceId, name, leer, voll) {
     if (stufe > alarm) alarm = stufe; // wieder gefüllt -> Alarmstufe zurücksetzen
   }
   await ref.set({ id, name, typ: 'fuellstand', einheit: prozent === null ? 'cm' : '%', keyWert: kW, keyBatterie: kB || null, last: { zeit: lastOk ? lastOk[0] : last.t, wert: lastOk ? lastOk[1] : wert, prozent, batterie: bat ?? null }, serie48: filt(serie48).map(conv), serie30: filt(serie30).map(conv), serie365: hist, alarm, fehlerSeit, fehlerInfo, fehlerPush, histVoll: jahr && jahr.length ? HIST_VOLL : prev.histVoll || null, aktualisiert: now, quelle: 'job' });
+  // Mehrjahresvergleich: Tagesmittel je Kalenderjahr, eigenes Dokument (die App schreibt nur in die Sensor-Dokumente).
+  // Beim ersten Lauf alles, was die akenza DB hergibt, danach laufend aus serie365 ergänzt.
+  if (id === 'wasserstand' && ok) {
+    const refJ = base.collection('sensoren').doc(id + '_jahre'), alt = (await refJ.get()).data() || {}, jahre = alt.jahre || {};
+    const setz = (tag, v) => { const y = tag.slice(0, 4); if (!jahre[y]) jahre[y] = Array(366).fill(null); jahre[y][(Date.parse('2024' + tag.slice(4)) - Date.parse('2024-01-01')) / 864e5] = v; };
+    let voll = alt.voll || null;
+    if (!voll) {
+      const alle = await jahrLaden(deviceId, name + ' alle Jahre', Date.parse('2015-01-01')).catch(e => { console.log(name, 'alle Jahre', e.message); return null; });
+      if (alle && alle.length) {
+        const T = {};
+        for (const x of alle) { const t = Date.parse(x.timestamp || x.time || x.createdAt), d = x.data || x; if (!t || typeof d[kW] !== 'number' || !echoOk(d) || !gut(pct(d[kW]))) continue; const k = new Date(t + 3600e3).toISOString().slice(0, 10); (T[k] = T[k] || []).push(d[kW]); }
+        for (const k of Object.keys(T)) setz(k, Math.round(pct(T[k].reduce((a, b) => a + b, 0) / T[k].length) * 10) / 10);
+        voll = 1;
+      }
+    }
+    for (const p of hist) setz(new Date(p[0]).toISOString().slice(0, 10), p[1]);
+    await refJ.set({ id: id + '_jahre', typ: 'jahre', jahre, voll, aktualisiert: now });
+    console.log(name, 'Jahre', Object.keys(jahre).sort().map(y => `${y}: ${jahre[y].filter(v => v !== null).length} Tage`).join(', '));
+  }
   console.log(name, 'ok, Punkte', pts.length, 'Tage', hist.length); detail(name, 'Wert', wert);
 }
 

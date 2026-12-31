@@ -1,5 +1,5 @@
 // hofbuech - Hof-App (PWA). Daten lokal oder in Firestore (hoefe/{schluessel}/...).
-const VERSION = '1.52.3';
+const VERSION = '1.53.0';
 const DSK = () => window.matchMedia('(min-width:1100px)').matches; // Browser-Layout (Laptop/Monitor), Smartphone unverändert
 
 /* ---------- Helfer ---------- */
@@ -1369,17 +1369,20 @@ function zeitTicks(a, b) {
   return T;
 }
 const seitTxt = p => p.length ? `Tagesmittel, Daten seit ${new Date(p[0]).toLocaleDateString('de-CH', { day: '2-digit', month: '2-digit', year: 'numeric' })}` : '';
+// ts = 'jahr': 366 Tageswerte pro Linie, Beschriftung am Monatsanfang, Lücken über 7 Tage bleiben offen
 // ts: Zeitstempel je Punkt, dann liegt jeder Punkt am echten Datum. Die Achse zeigt immer die letzten 365 Tage, auch wenn erst später Daten vorliegen
 function svgLines(series, labels, colors, h = 150, tips = null, dyn = false, alle = false, ts = null) {
   const W = chartW(), pad = 26, n = labels.length, fein = dyn === 'fein', zf = v => fein ? v.toFixed(1) : nf(v), all = series.flat().filter(v => v !== null && v !== undefined);
   let mx = Math.max(1, ...all), mn = Math.min(0, ...all);
   if (fein && all.length) { mn = Math.floor((Math.min(...all) - 0.1) * 2) / 2; mx = Math.ceil((Math.max(...all) + 0.1) * 2) / 2; }
   else if (dyn && all.length) { const a = Math.min(...all), b = Math.max(...all), p = Math.max(1, (b - a) * 0.12); mn = Math.max(0, Math.floor(a - p)); mx = dyn === 'frei' ? Math.ceil(b + p) : Math.min(100, Math.ceil(b + p)); if (mx - mn < 4) { mn = Math.max(0, mn - 2); mx = mn + 4; } }
-  const zt = !!ts && n > 1, tB = zt ? Math.max(Date.now(), ts[n - 1]) : 0, tA = zt ? Math.min(tB - 365 * 864e5, ts[0]) : 0, xt = t => pad + (t - tA) / (tB - tA) * (W - pad - 6);
+  const jv = ts === 'jahr', zt = !!ts && !jv && n > 1, tB = zt ? Math.max(Date.now(), ts[n - 1]) : 0, tA = zt ? Math.min(tB - 365 * 864e5, ts[0]) : 0, xt = t => pad + (t - tA) / (tB - tA) * (W - pad - 6);
   const x = i => zt ? xt(ts[i]) : pad + i * (W - pad - 6) / Math.max(1, n - 1), y = v => 8 + (mx - v) / (mx - mn || 1) * (h - 30);
   let g = `<line x1="${pad}" x2="${W}" y1="${y(mn > 0 ? mn : 0)}" y2="${y(mn > 0 ? mn : 0)}" stroke="#E2E4DF"/><text x="0" y="12" font-size="9" fill="#5F6862">${zf(mx)}</text>${mn !== 0 || dyn ? `<text x="0" y="${y(mn) - 2}" font-size="9" fill="#5F6862">${zf(mn)}</text>` : ''}`;
-  series.forEach((s, k) => { g += `<polyline fill="none" stroke="${colors[k]}" stroke-width="2.2" stroke-linejoin="round" points="${s.map((v, i) => v === null || v === undefined ? '' : `${x(i)},${y(v)}`).filter(Boolean).join(' ')}"/>`; });
+  const teile = s => { const T = [[]]; let leer = 0; s.forEach((v, i) => { if (v === null || v === undefined) { leer++; return; } if (jv && leer > 7 && T[T.length - 1].length) T.push([]); leer = 0; T[T.length - 1].push(`${x(i)},${y(v)}`); }); return T; };
+  series.forEach((s, k) => { for (const P of teile(s)) g += `<polyline fill="none" stroke="${colors[k]}" stroke-width="${jv && k < series.length - 1 ? 1.5 : 2.2}" stroke-linejoin="round" points="${P.join(' ')}"/>`; });
   if (zt) zeitTicks(tA, tB).forEach(([t, l]) => { if (xt(t) <= W - 14) g += `<text x="${xt(t)}" y="${h - 4}" font-size="9" text-anchor="middle" fill="#5F6862">${l}</text>`; });
+  else if (jv) labels.forEach((l, i) => { if (l) g += `<text x="${x(i)}" y="${h - 4}" font-size="9" fill="#5F6862">${l}</text>`; });
   else labels.forEach((l, i) => { if (alle || i % Math.ceil(n / 8) === 0) g += `<text x="${x(i)}" y="${h - 4}" font-size="9" text-anchor="middle" fill="#5F6862">${l}</text>`; });
   const id = 'c' + Math.random().toString(36).slice(2, 8);
   CHARTS[id] = { n, W, pad, h, xs: labels.map((_, i) => x(i)), tips: tips || labels.map((l, i) => `${l}: ${series.map(s => s[i] === null || s[i] === undefined ? '-' : nf(s[i])).join(' / ')}`), ys: series.map(s => s.map(v => v === null || v === undefined ? null : y(v))), colors };
@@ -1999,6 +2002,18 @@ function anaKamera() {
   <div class="list">${liste.length ? liste.map(zeile).join('') : '<div class="empty">Keine Meldungen.</div>'}</div>`;
 }
 
+// Wasserstand: eine Linie pro Jahr (sensoren/wasserstand_jahre vom Hintergrund-Job, laufendes Jahr zusätzlich aus serie365)
+const JV_COL = ['#2E8B62', '#3E7CB1', '#E0A35C', '#7A5A9E', '#A3312A', '#8A918C', '#16201B', '#B8A04A'];
+function wsJahre(sx) {
+  const D = S.sensoren.find(s => s.id === 'wasserstand_jahre'); if (!D || !D.jahre) return '';
+  const J = {}; for (const y of Object.keys(D.jahre)) J[y] = [...D.jahre[y]];
+  const t0 = Date.UTC(2024, 0, 1), tagNr = (m, d) => (Date.UTC(2024, m, d) - t0) / 864e5;
+  for (const p of sx.serie365 || []) { const d = new Date(p[0]), y = d.getUTCFullYear(); (J[y] = J[y] || Array(366).fill(null))[tagNr(d.getUTCMonth(), d.getUTCDate())] = p[1]; }
+  const js = Object.keys(J).filter(y => J[y].some(v => v !== null)).sort().slice(-JV_COL.length); if (js.length < 2) return '';
+  const col = js.map((_, i) => JV_COL[js.length - 1 - i]), lab = Array(366).fill(''); MON.forEach((m, i) => { lab[tagNr(i, 1)] = m; });
+  const tips = lab.map((_, i) => { const d = new Date(t0 + i * 864e5); return `${String(d.getUTCDate()).padStart(2, '0')}.${String(d.getUTCMonth() + 1).padStart(2, '0')}.: ` + [...js].reverse().filter(y => J[y][i] !== null).map(y => `${y} ${Math.round(J[y][i])} %`).join(' · '); });
+  return `<div class="small muted" style="margin-top:8px">Mehrjahresvergleich (Tagesmittel, %)</div>${svgLines(js.map(y => J[y]), lab, col, 170, tips, true, false, 'jahr')}<div class="legend">${[...js].reverse().map((y, i) => `<span><i class="sw" style="background:${JV_COL[i]}"></i>${y}</span>`).join('')}</div>`;
+}
 function sensorKarte(sx) {
   if (!sx) return '';
   const pts30 = sx.serie30 || [], pts48 = sx.serie48 || [], pts365 = sx.serie365 || [];
@@ -2010,7 +2025,7 @@ function sensorKarte(sx) {
   const fi = sx.fehlerInfo, fwarn = sx.fehlerSeit ? `<div class="note" style="margin:8px 0"><b>Seit ${zt(sx.fehlerSeit)} nur Fehlmessungen.</b> Angezeigt wird der letzte gültige Wert. Letzte Messung ${fi ? `${zt(fi.zeit)}: ${fi.wert ?? '-'} cm, SRC ${fi.src ?? '-'}, SRSSI ${fi.srssi ?? '-'}` : ''} (Fehlecho: SRSSI unter 4, SRC 0, oder SRC 1-2 mit SRSSI unter 8; ausserdem Füllstand ausserhalb 0-100 %). Sensor prüfen: Kondenswasser, Reif, Spinnennetz, Gegenstand im Schallweg.</div>` : '';
   const line = (pts, fmtL, ft = zt, zeit = false) => pts.length > 1 ? svgLines([pts.map(p => p[1])], pts.map(p => fmtL(p[0])), ['#2E8B62'], 130, pts.map(p => `${ft(p[0])} · ${nf(Math.round(p[1] * 10) / 10)} ${u}`), pc, false, zeit ? pts.map(p => p[0]) : null) : '<div class="empty">Keine Daten.</div>';
   return `${fwarn}<div class="stats"><div class="stats-row"><span class="stats-h">Aktuell</span><span class="stat ${low ? 'low' : ''}"><b>${v === null ? '-' : nf(Math.round(v))}<small style="font-size:11px"> ${u}</small></b><span>${pc ? 'Füllstand' : 'Abstand (ullage)'}</span></span><span class="stat"><b>${bat === null || bat === undefined ? '-' : nf(bat)}</b><span>Batterie %</span></span><span class="stat"><b class="zeit">${sx.last && sx.last.zeit ? zt(sx.last.zeit) : '-'}</b><span>Messung</span></span></div></div>
-  <div class="card" style="margin-top:8px"><div class="small muted">Letzte 48 Stunden</div>${line(pts48, t => new Date(t).getHours() + 'h')}<div class="small muted" style="margin-top:8px">Letzte 30 Tage</div>${line(pts30, t => { const d = new Date(t); return d.getDate() + '.' + (d.getMonth() + 1); })}<div class="small muted" style="margin-top:8px">Letzte 365 Tage (${seitTxt(pts365.map(p => p[0])) || 'Tagesmittel'})</div>${pts365.length > 1 ? line(pts365, t => MON[new Date(t).getMonth()], zd, true) : '<div class="empty">Jahresverlauf wird beim nächsten Abgleich geladen.</div>'}</div>`;
+  <div class="card" style="margin-top:8px"><div class="small muted">Letzte 48 Stunden</div>${line(pts48, t => new Date(t).getHours() + 'h')}<div class="small muted" style="margin-top:8px">Letzte 30 Tage</div>${line(pts30, t => { const d = new Date(t); return d.getDate() + '.' + (d.getMonth() + 1); })}<div class="small muted" style="margin-top:8px">Letzte 365 Tage (${seitTxt(pts365.map(p => p[0])) || 'Tagesmittel'})</div>${pts365.length > 1 ? line(pts365, t => MON[new Date(t).getMonth()], zd, true) : '<div class="empty">Jahresverlauf wird beim nächsten Abgleich geladen.</div>'}${sx.id === 'wasserstand' ? wsJahre(sx) : ''}</div>`;
 }
 function agroKarte(a) {
   if (!a) return '';
