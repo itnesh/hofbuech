@@ -1,5 +1,5 @@
 // hofbuech - Hof-App (PWA). Daten lokal oder in Firestore (hoefe/{schluessel}/...).
-const VERSION = '1.51.0';
+const VERSION = '1.52.0';
 const DSK = () => window.matchMedia('(min-width:1100px)').matches; // Browser-Layout (Laptop/Monitor), Smartphone unverändert
 
 /* ---------- Helfer ---------- */
@@ -403,8 +403,8 @@ function kpiBlock(k, link = false, L = null) {
 }
 function wqKpi() {
   const x = S.sensoren.find(s => s.id === 'wasserqualitaet'), al = x && x.alarme ? x.alarme.map(a => a.k) : [];
-  const c = k => { const v = x && x.last ? x.last[k] : null, f = WQ.F[k]; return `<a class="stat ${al.includes(k) ? 'low' : ''} ${SENS.laedt ? 'laedt' : ''}" href="#/journale/wasserqualitaet"><b>${SENS.laedt && !x ? '<i class="ld"></i>' : v === null || v === undefined ? '-' : k === 'tu' && x.putzen ? '<small class="wq-p">putzen</small>' : nf(v)}${al.includes(k) ? '<i class="fx" title="starke Veränderung">!</i>' : ''}</b><span>${f.kurz} ${f.unit}</span></a>`; };
-  return `<div class="stats-row"><span class="stats-h">Wasser&shy;qualität</span>${c('tu')}${c('do')}${c('ec')}</div>`;
+  const c = k => { const v = x && x.last ? x.last[k] : null, f = WQ.F[k]; return `<a class="stat ${al.includes(k) ? 'low' : ''} ${SENS.laedt ? 'laedt' : ''}" href="#/journale/wasserqualitaet"><b>${SENS.laedt && !x ? '<i class="ld"></i>' : v === null || v === undefined ? '-' : nf(v)}${al.includes(k) ? '<i class="fx" title="starke Veränderung">!</i>' : ''}</b><span>${f.kurz} ${f.unit}</span></a>`; };
+  return `<div class="stats-row"><span class="stats-h">Wasser&shy;qualität</span>${c('do')}${c('ec')}</div>`;
 }
 // Fressgitter Kamera 3 (CowCatcher-Laptop schreibt sensoren/fressgitter alle 15 Min. und auf Anfrage)
 const FG = [['kuehe', 'Kühe'], ['kaelber', 'Kälber']];
@@ -447,7 +447,7 @@ function fgWarteCheck() {
 function wqBand() {
   const x = S.sensoren.find(s => s.id === 'wasserqualitaet');
   if (!x) return '';
-  return (x.alarme && x.alarme.length ? `<a class="band" href="#/journale/wasserqualitaet"><b>Wasserqualität: starke Veränderung</b><span>${esc(x.alarme.map(a => a.text).join(' · '))}</span></a>` : '') + (x.putzen ? '<a class="band blue" href="#/journale/wasserqualitaet"><b>Trübungssensor putzen</b><span>Am Maximum von 1\'000 NTU, Wert unbrauchbar</span></a>' : '');
+  return (x.alarme && x.alarme.length ? `<a class="band" href="#/journale/wasserqualitaet"><b>Wasserqualität: starke Veränderung</b><span>${esc(x.alarme.map(a => a.text).join(' · '))}</span></a>` : '');
 }
 function herdeBanner() {
   const a = herdeAm(), ic = !a ? '?' : a.typ === 'Weide' ? IC.heuen : a.typ === 'Alp' ? I('<path d="M3 20l6-10 4 6 3-4 5 8z"/>') : I('<path d="M4 11l8-7 8 7v9H4z"/>');
@@ -496,10 +496,10 @@ function vStart() {
 }
 // Startseite Browser: frei wählbare Diagramme (Einstellung je nach Jahreszeit)
 const DASH = {
-  ws: 'Wasserstand 30 Tage', tf: 'Tränkefass 30 Tage', tu: 'Trübung 30 Tage', do: 'Sauerstoff 30 Tage', ec: 'Leitfähigkeit 30 Tage',
+  ws: 'Wasserstand 30 Tage', tf: 'Tränkefass 30 Tage', do: 'Sauerstoff 30 Tage', ec: 'Leitfähigkeit 30 Tage',
   wetter: 'Wetter 14 Tage (Temperatur, Niederschlag)', lager: 'Lager 12 Monate', auslauf: 'Weide / Laufhof / Alp pro Monat', zucht: 'Abkalbungen / Besamungen pro Jahr'
 };
-const DASH_STD = ['ws', 'tu', 'wetter', 'lager'];
+const DASH_STD = ['ws', 'wetter', 'lager'];
 let CW_OVR = 0;
 function dashChart(k) {
   const dd = t => { const d = new Date(t); return d.getDate() + '.' + (d.getMonth() + 1) + '.'; };
@@ -509,7 +509,7 @@ function dashChart(k) {
     const pc = x && x.last && x.last.prozent !== null && x.last.prozent !== undefined, u = pc ? '%' : 'cm';
     return card(k === 'ws' ? 'Wasserstand' : 'Tränkefass', p.length > 1 ? svgLines([p.map(q => q[1])], p.map(q => dd(q[0])), ['#3E7CB1'], 130, p.map(q => `${dd(q[0])} ${new Date(q[0]).getHours()}h · ${nf(Math.round(q[1]))} ${u}`), pc ? true : 'frei') : '', '#/journale/' + id);
   }
-  if (k === 'tu' || k === 'do' || k === 'ec') {
+  if (k === 'do' || k === 'ec') {
     const x = S.sensoren.find(s => s.id === 'wasserqualitaet'), f = WQ.F[k], p = (x && x.serie30 || []).filter(q => q[k] !== null && q[k] !== undefined);
     return card(`${f.label}${f.unit ? ` (${f.unit})` : ''}`, p.length > 1 ? svgLines([p.map(q => q[k])], p.map(q => dd(q.t)), [f.col], 130, p.map(q => `${dd(q.t)} ${new Date(q.t).getHours()}h · ${nf(q[k])} ${f.unit}`), 'frei') : '', '#/journale/wasserqualitaet');
   }
@@ -1118,13 +1118,14 @@ function syHinweise(e) {
   return H;
 }
 function syAgenda(t) {
-  return evOf(t.id, 'synchro').filter(syOffen).flatMap(e => [...sySchritte(e).filter(x => !x.ok), { l: `Besamung${e.vereinbart ? '' : ' (nicht vereinbart)'}`, d: e.besD, z: e.besT }]
+  return evOf(t.id, 'synchro').filter(syOffen).flatMap(e => [...sySchritte(e).filter(x => !x.ok), { l: `Besamung${syRuf(e) ? ' (nicht vereinbart)' : ''}`, d: e.besD, z: e.besT }]
     .map(x => ({ d: x.d, k: x.l, n: t.name || t.ohrmarke, s: syZ(x.z), link: `#/tier/${t.id}/laktation`, c: 'blue', cat: 'zucht' })));
 }
 function syTel() {
   const nr = String(S.set.taTel || '').replace(/[^\d+]/g, ''), n = esc(S.set.taName || 'Tierarzt');
   return nr ? `<a class="tk-tel" href="tel:${nr}" aria-label="${n} anrufen" title="${esc(S.set.taTel)}"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A15 15 0 0 1 4 5a1 1 0 0 1 1-1z"/></svg>${n}</a>` : '';
 }
+const syRuf = e => !e.vereinbart && e.besD <= today(); // Termin vereinbaren und Anruf erst am geplanten Tag (Entscheid Matthias)
 const syWann = d => d < today() ? `<em class="sy-rot">überfällig</em>` : d === today() ? 'heute' : relTag(d);
 const syZeile = (l, sub, btn) => `<div class="tk-t"><div class="tk-n"><b>${esc(l)}</b><span>${sub}</span></div>${btn ? `<div class="bk-b">${btn}</div>` : ''}</div>`;
 const syBtn = (act, id, l, k = '') => `<button type="button" class="chip" data-act="${act}" data-id="${id}" data-k="${k}">${l}</button>`;
@@ -1134,12 +1135,13 @@ function syZeilen(e, alle) {
     if (x.ok ? !alle : !alle && x !== offen[0]) continue;
     R.push(x.ok ? syZeile(x.l, `✓ ${esc(syTxt(x.d, x.z))}`, syBtn('syok', e.id, 'Ändern', x.k)) : syZeile(x.l, `${esc(syTxt(x.d, x.z))} · ${syWann(x.d)}`, x.d <= addDays(today(), 1) ? syBtn('syok', e.id, 'Erledigt', x.k) : ''));
   }
-  if (alle || !e.vereinbart || !offen.length || e.besD <= today()) R.push(syZeile(e.vereinbart ? 'Besamung' : 'Besamung vereinbaren', `${esc(syTxt(e.besD, e.besT))} · ${e.vereinbart ? 'vereinbart, ' : ''}${syWann(e.besD)}`, (e.vereinbart ? '' : syBtn('syvb', e.id, 'Vereinbart')) + (!offen.length || e.besD <= today() ? syBtn('sybes', e.id, 'Besamt') : '')));
+  const ruf = !e.vereinbart && (alle || syRuf(e));
+  if (alle || !offen.length || e.besD <= today()) R.push(syZeile(ruf ? 'Besamung vereinbaren' : 'Besamung', `${esc(syTxt(e.besD, e.besT))} · ${e.vereinbart ? 'vereinbart, ' : ''}${syWann(e.besD)}`, (ruf ? syBtn('syvb', e.id, 'Vereinbart') : '') + (!offen.length || e.besD <= today() ? syBtn('sybes', e.id, 'Besamt') : '')));
   return R.join('');
 }
 function syBand() {
   const nach = S.behandlungen.filter(b => b.synchroId && !b.unterschrift);
-  return syAktiv().map(e => `<div class="band blue bk-band"><div class="tk-k"><a class="sy-n" href="#/tier/${e.tierId}/laktation"><b>Spirale: ${esc(tName(e.tierId))} ›</b></a>${!e.vereinbart || e.besD <= today() ? syTel() : ''}</div>${syZeilen(e)}</div>`).join('')
+  return syAktiv().map(e => `<div class="band blue bk-band"><div class="tk-k"><a class="sy-n" href="#/tier/${e.tierId}/laktation"><b>Spirale: ${esc(tName(e.tierId))} ›</b></a>${e.besD <= today() ? syTel() : ''}</div>${syZeilen(e)}</div>`).join('')
     + nach.map(b => `<div class="band blue bk-band">${syZeile(`Behandlungsjournal: ${tierListe(b.tierIds, b.datum)}`, `Injektion ${fmtS(b.datum)}, Unterschrift fehlt`, `<button type="button" class="chip" data-act="edit" data-c="behandlungen" data-id="${b.id}">Unterschreiben</button>`)}</div>`).join('');
 }
 function syKarte(t) {
@@ -1397,7 +1399,7 @@ function anaKacheln() {
     ${kb('behandlung', 'Behandlungsjournal', 'Behandlungen, Absetzfristen', IC.behandlung, 'g1')}
     ${kb('wasserstand', 'Wasserstand', 'Reservoir', I('<path d="M2 12c2-2 4-2 6 0s4 2 6 0 4-2 6 0"/><path d="M2 18c2-2 4-2 6 0s4 2 6 0 4-2 6 0"/>'), 'g2', sensK('wasserstand'))}
     ${kb('traenkefass', 'Tränkefass', 'Füllstand', I('<path d="M5 4h14l-1.5 16h-11z"/><path d="M6 10h12"/>'), 'g2', sensK('traenkefass'))}
-    ${kb('wasserqualitaet', 'Wasserqualität', 'Trübung, Sauerstoff, Leitfähigkeit', I('<path d="M12 3s6 7 6 11a6 6 0 0 1-12 0c0-4 6-11 6-11z"/>'), 'g2')}
+    ${kb('wasserqualitaet', 'Wasserqualität', 'Sauerstoff, Leitfähigkeit', I('<path d="M12 3s6 7 6 11a6 6 0 0 1-12 0c0-4 6-11 6-11z"/>'), 'g2')}
     ${kb('wetter', 'Agrometeo', 'Niederschlag, Temperatur', I('<path d="M7 18a4 4 0 0 1-.5-8 6 6 0 0 1 11.5 1.5A3.5 3.5 0 0 1 17.5 18z"/>'), 'g2')}
     ${kb('lager', 'Lager', 'Heu, Silage, Stroh', IC.verbrauch, 'g3')}
     ${kb('schlachtpreise', 'Schlachtpreise', 'Kuh, Rind, Kalb', I('<path d="M4 19V5"/><path d="M4 19h16"/><path d="M7 14l4-4 3 3 5-6"/>'), 'g3', spK)}
@@ -1481,7 +1483,7 @@ function anaWq() {
   const zt = t => { const d = new Date(t); return `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}. ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
   const zd = t => { const d = new Date(t); return `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}.${d.getFullYear()}`; };
   const L = sx.last, B = sx.basis, G = sx.grenzen || WQ.grenzen(S.set), al = (sx.alarme || []).map(a => a.k), alt = Date.now() - L.zeit > 3 * 3600e3;
-  const st = k => { const f = WQ.F[k]; return `<span class="stat ${al.includes(k) ? 'low' : ''}"><b>${L[k] === null || L[k] === undefined ? '-' : k === 'tu' && sx.putzen ? '<small class="wq-p">putzen</small>' : nf(L[k])}</b><span>${f.kurz} ${f.unit}</span></span>`; };
+  const st = k => { const f = WQ.F[k]; return `<span class="stat ${al.includes(k) ? 'low' : ''}"><b>${L[k] === null || L[k] === undefined ? '-' : nf(L[k])}</b><span>${f.kurz} ${f.unit}</span></span>`; };
   const bs = k => `<span class="stat"><b>${B && B[k] !== null ? nf(B[k]) : '-'}</b><span>Basis${WQ.F[k].unit ? ' ' + WQ.F[k].unit : ''}</span></span>`;
   const R = UI.wqR || '48h', ser = R === '365t' ? sx.serie365 || [] : R === '30t' ? sx.serie30 || [] : sx.serie48 || [];
   const lab = t => { const d = new Date(t); return R === '48h' ? d.getHours() + 'h' : R === '30t' ? d.getDate() + '.' + (d.getMonth() + 1) : MON[d.getMonth()]; };
@@ -1494,13 +1496,13 @@ function anaWq() {
   const wsChart = () => { const v = ser.map(x => wsAm(x.t)); return v.filter(x => x !== null).length > 1 ? `<div class="small muted">Wasserstand (%)${gn('Tekelek TEK 766')}</div>${svgLines([v], ser.map(x => lab(x.t)), ['#3E7CB1'], 90, ser.map((x, i) => `${ft(x.t)} · ${v[i] === null ? '-' : Math.round(v[i]) + ' %'}`), 'frei')}` : ''; };
   const chart = k => { const f = WQ.F[k], p = ser.filter(x => x[k] !== null && x[k] !== undefined); return `<div class="small muted" style="margin-top:8px">${f.label}${f.unit ? ` (${f.unit})` : ''}${B && B[k] !== null ? ` · Basis ${nf(B[k])}` : ''}${gn(f.sensor)}</div>${p.length > 1 ? svgLines([p.map(x => x[k])], p.map(x => lab(x.t)), [f.col], 120, p.map(x => `${ft(x.t)} · ${nf(x[k])} ${f.unit}${wsTxt(x.t)}`), 'frei') : '<div class="empty">Noch zu wenige Messungen.</div>'}`; };
   const temp = ser.filter(x => x.te !== null && x.te !== undefined);
-  return `${ban}${(sx.alarme || []).length ? `<div class="note" style="margin:8px 0"><b>Starke Veränderung:</b> ${esc(sx.alarme.map(a => a.text).join(' · '))}. Reservoir und Zulauf prüfen.</div>` : ''}${sx.putzen ? '<div class="note blue" style="margin:8px 0"><b>Trübungssensor putzen:</b> Er steht am Maximum von 1\'000 NTU, der Wert ist unbrauchbar.</div>' : ''}${alt ? `<div class="note small" style="margin:8px 0">Letzte Messung ${zt(L.zeit)}, seither keine Daten. Funk/Batterie prüfen.</div>` : ''}
-  <div class="stats"><div class="stats-row"><span class="stats-h">Aktuell</span>${st('tu')}${st('do')}${st('ec')}</div>
-  <div class="stats-row"><span class="stats-h">Basis 7 T.</span>${bs('tu')}${bs('do')}${bs('ec')}</div>
+  return `${ban}${(sx.alarme || []).length ? `<div class="note" style="margin:8px 0"><b>Starke Veränderung:</b> ${esc(sx.alarme.map(a => a.text).join(' · '))}. Reservoir und Zulauf prüfen.</div>` : ''}${alt ? `<div class="note small" style="margin:8px 0">Letzte Messung ${zt(L.zeit)}, seither keine Daten. Funk/Batterie prüfen.</div>` : ''}
+  <div class="stats"><div class="stats-row"><span class="stats-h">Aktuell</span>${st('do')}${st('ec')}</div>
+  <div class="stats-row"><span class="stats-h">Basis 7 T.</span>${bs('do')}${bs('ec')}</div>
   <div class="stats-row"><span class="stats-h">Weitere</span><span class="stat"><b>${L.te === null || L.te === undefined ? '-' : nf(L.te)}</b><span>Wasser °C</span></span><span class="stat"><b>${L.bat === null || L.bat === undefined ? '-' : nf(L.bat)}</b><span>Batterie V</span></span><span class="stat"><b class="zeit">${zt(L.zeit)}</b><span>Messung</span></span></div></div>
   <div class="chips" style="margin:12px 0 4px">${[['48h', '48 Std.'], ['30t', '30 Tage'], ['365t', '365 Tage']].map(([v, l]) => `<button type="button" class="chip ${R === v ? 'on' : ''}" data-act="wqr" data-v="${v}">${l}</button>`).join('')}</div>
-  <div class="card">${wsChart()}${chart('tu')}${chart('do')}${chart('ec')}${temp.length > 1 ? `<div class="small muted" style="margin-top:8px">Wassertemperatur (°C)</div>${svgLines([temp.map(x => x.te)], temp.map(x => lab(x.t)), ['#E0A35C'], 100, temp.map(x => `${ft(x.t)} · ${nf(x.te)} °C`), 'frei')}` : ''}</div>
-  <p class="small muted" style="margin:8px 4px">Alarm bei Leitfähigkeit ±${nf(G.ec)} %, Trübung +${nf(G.tu)} NTU oder Sauerstoff -${nf(G.do)} mg/L gegenüber der Basis (Median der letzten 7 Tage ohne die letzten 6 Std., Daten ab ${esc(S.set.wqAb || WQ.AB)}). ${B ? `Basis aus ${B.n} Messungen.` : 'Basis wird aufgebaut (mind. 12 Messungen nötig), bis dahin kein Alarm.'} Push stündlich über den Hintergrund-Job. Trübungssonde mit Offset ca. 20-25 NTU, nur als Trend nutzbar. Leitfähigkeit noch unkalibriert.</p>
+  <div class="card">${wsChart()}${chart('do')}${chart('ec')}${temp.length > 1 ? `<div class="small muted" style="margin-top:8px">Wassertemperatur (°C)</div>${svgLines([temp.map(x => x.te)], temp.map(x => lab(x.t)), ['#E0A35C'], 100, temp.map(x => `${ft(x.t)} · ${nf(x.te)} °C`), 'frei')}` : ''}</div>
+  <p class="small muted" style="margin:8px 4px">Alarm bei Leitfähigkeit ±${nf(G.ec)} % oder Sauerstoff -${nf(G.do)} mg/L gegenüber der Basis (Median der letzten 7 Tage ohne die letzten 6 Std., Daten ab ${esc(S.set.wqAb || WQ.AB)}). ${B ? `Basis aus ${B.n} Messungen.` : 'Basis wird aufgebaut (mind. 12 Messungen nötig), bis dahin kein Alarm.'} Push stündlich über den Hintergrund-Job. Leitfähigkeit noch unkalibriert.</p>
   <div class="small muted" style="margin:0 4px">Aktualisiert ${sx.aktualisiert ? esc(new Date(sx.aktualisiert).toLocaleString('de-CH')) : '-'}</div>`;
 }
 /* ---------- Schlachtpreise Proviande (T3, CHF/kg SG): wochen['JJJJ-KW'] = [Kuh, Rind, Kalb], geladen vom GitHub-Job am Donnerstag ---------- */
@@ -2027,7 +2029,7 @@ function vSettings() {
   ${grp('liste', 'Tierliste', `unbesamt ab ${s.unbesamtAb} Mt. · Abkalbung ${s.baldTage} T.`, numf('unbesamtAb', 'Unbesamt markieren ab (Monate)', s.unbesamtAb) + numf('baldTage', 'Abkalbung markieren (Tage vorher)', s.baldTage))}
   ${grp('listen', 'Auswahllisten', 'Gründe, Medikamente', ta('gruende', 'Gründe Stall / Laufhof', (s.gruende || []).join('\n')) + ta('medikamente', 'Medikamente (Name ; Absetzfrist Tage)', (s.medikamente || []).map(m => `${m.name} ; ${m.frist}`).join('\n'), 'Beispielpräparat ; 21'))}
   ${grp('lager', 'Lager', `Heu ${nf(num(s.startHeu))} · Silage ${nf(num(s.startSilo))} · Stroh ${nf(num(s.startStroh))}`, numf('startHeu', 'Startbestand Heuballen', s.startHeu) + numf('startSilo', 'Startbestand Silageballen', s.startSilo) + numf('startStroh', 'Startbestand Strohballen', s.startStroh))}
-  ${grp('sensoren', 'Sensoren & Wetterdaten', s.akenzaKey ? 'akenza verbunden' : 'nicht verbunden', `<p class="small muted" style="margin:0">Die Daten lädt ein Hintergrund-Job stündlich (Agrometeo täglich) in Hofpuls. Schlüssel und Passwort liegen nur in deiner Datenbank, nicht im Code.</p>` + fld('akenzaKey', 'akenza API-Key (x-api-key)', s.akenzaKey, 'type="password" autocomplete="off"') + fld('sensWasser', 'Gerät Wasserstand (akenza Device-ID)', s.sensWasser ?? '02bdf0b1b64b4c40') + fld('sensFass', 'Gerät Tränkefass (akenza Device-ID)', s.sensFass ?? '029412d5966ce1d4') + fld('fassLeer', 'Tränkefass: Abstand bei leer (cm)', s.fassLeer, 'inputmode="decimal" placeholder="83"') + fld('fassVoll', 'Tränkefass: Abstand bei voll (cm)', s.fassVoll, 'inputmode="decimal" placeholder="9.3"') + fld('wasserLeer', 'Wasserstand: Abstand bei leer (cm)', s.wasserLeer, 'inputmode="decimal" placeholder="214"') + fld('wasserVoll', 'Wasserstand: Abstand bei voll (cm)', s.wasserVoll, 'inputmode="decimal" placeholder="56"') + fld('sensWqs', 'Gerät Wasserqualität WQS-LB (akenza ID)', s.sensWqs ?? WQ.DEVICE) + fld('wqAb', 'Wasserqualität: Daten ab (JJJJ-MM-TT HH:MM)', s.wqAb ?? WQ.AB) + fld('wqLf', 'Alarm Leitfähigkeit: Abweichung zur Basis (%)', s.wqLf, `inputmode="decimal" placeholder="${WQ.DEF.ec}"`) + fld('wqTu', 'Alarm Trübung: Anstieg zur Basis (NTU)', s.wqTu, `inputmode="decimal" placeholder="${WQ.DEF.tu}"`) + fld('wqO2', 'Alarm Sauerstoff: Abfall zur Basis (mg/L)', s.wqO2, `inputmode="decimal" placeholder="${WQ.DEF.do}"`) + fld('agroUser', 'Agrometeo / vitimeteo Benutzer', s.agroUser ?? 'erdinmatthias') + fld('agroPass', 'Agrometeo / vitimeteo Passwort', s.agroPass, 'type="password" autocomplete="off"') + fld('agroStation', 'Agrometeo Station', s.agroStation ?? '177') + fld('grafanaUrl', 'Grafana-Link zum Einbetten (optional)', s.grafanaUrl, 'placeholder="https://..."'))}
+  ${grp('sensoren', 'Sensoren & Wetterdaten', s.akenzaKey ? 'akenza verbunden' : 'nicht verbunden', `<p class="small muted" style="margin:0">Die Daten lädt ein Hintergrund-Job stündlich (Agrometeo täglich) in Hofpuls. Schlüssel und Passwort liegen nur in deiner Datenbank, nicht im Code.</p>` + fld('akenzaKey', 'akenza API-Key (x-api-key)', s.akenzaKey, 'type="password" autocomplete="off"') + fld('sensWasser', 'Gerät Wasserstand (akenza Device-ID)', s.sensWasser ?? '02bdf0b1b64b4c40') + fld('sensFass', 'Gerät Tränkefass (akenza Device-ID)', s.sensFass ?? '029412d5966ce1d4') + fld('fassLeer', 'Tränkefass: Abstand bei leer (cm)', s.fassLeer, 'inputmode="decimal" placeholder="83"') + fld('fassVoll', 'Tränkefass: Abstand bei voll (cm)', s.fassVoll, 'inputmode="decimal" placeholder="9.3"') + fld('wasserLeer', 'Wasserstand: Abstand bei leer (cm)', s.wasserLeer, 'inputmode="decimal" placeholder="214"') + fld('wasserVoll', 'Wasserstand: Abstand bei voll (cm)', s.wasserVoll, 'inputmode="decimal" placeholder="56"') + fld('sensWqs', 'Gerät Wasserqualität WQS-LB (akenza ID)', s.sensWqs ?? WQ.DEVICE) + fld('wqAb', 'Wasserqualität: Daten ab (JJJJ-MM-TT HH:MM)', s.wqAb ?? WQ.AB) + fld('wqLf', 'Alarm Leitfähigkeit: Abweichung zur Basis (%)', s.wqLf, `inputmode="decimal" placeholder="${WQ.DEF.ec}"`) + fld('wqO2', 'Alarm Sauerstoff: Abfall zur Basis (mg/L)', s.wqO2, `inputmode="decimal" placeholder="${WQ.DEF.do}"`) + fld('agroUser', 'Agrometeo / vitimeteo Benutzer', s.agroUser ?? 'erdinmatthias') + fld('agroPass', 'Agrometeo / vitimeteo Passwort', s.agroPass, 'type="password" autocomplete="off"') + fld('agroStation', 'Agrometeo Station', s.agroStation ?? '177') + fld('grafanaUrl', 'Grafana-Link zum Einbetten (optional)', s.grafanaUrl, 'placeholder="https://..."'))}
   <button class="btn pri block" type="submit" style="margin-top:6px">Einstellungen speichern</button>
   </form>
   <div class="form" style="gap:8px;margin-top:8px">
@@ -3180,7 +3182,7 @@ document.addEventListener('submit', e => {
     abgekalbtTage: num(f.abgekalbtTage.value) || 60, alpVon: f.alpVon.value.trim() || '06-15', alpBis: f.alpBis.value.trim() || '09-15', puffer: num(f.puffer.value), unbesamtAb: num(f.unbesamtAb.value) || 16, baldTage: num(f.baldTage.value) || 30,
     gruende: lines(f.gruende.value),
     medikamente: lines(f.medikamente.value).map(l => { const [n, d] = l.split(';'); return { name: n.trim(), frist: num(d) }; }),
-    grafanaUrl: f.grafanaUrl.value.trim(), akenzaKey: f.akenzaKey.value.trim(), sensWasser: f.sensWasser.value.trim(), sensFass: f.sensFass.value.trim(), sensWqs: f.sensWqs.value.trim(), wqAb: f.wqAb.value.trim(), wqLf: f.wqLf.value.trim(), wqTu: f.wqTu.value.trim(), wqO2: f.wqO2.value.trim(), agroUser: f.agroUser.value.trim(), agroPass: f.agroPass.value, agroStation: f.agroStation.value.trim(), fassLeer: f.fassLeer.value.trim(), fassVoll: f.fassVoll.value.trim(), wasserLeer: f.wasserLeer.value.trim(), wasserVoll: f.wasserVoll.value.trim(), startHeu: num(f.startHeu.value), startSilo: num(f.startSilo.value), startStroh: num(f.startStroh.value)
+    grafanaUrl: f.grafanaUrl.value.trim(), akenzaKey: f.akenzaKey.value.trim(), sensWasser: f.sensWasser.value.trim(), sensFass: f.sensFass.value.trim(), sensWqs: f.sensWqs.value.trim(), wqAb: f.wqAb.value.trim(), wqLf: f.wqLf.value.trim(), wqO2: f.wqO2.value.trim(), agroUser: f.agroUser.value.trim(), agroPass: f.agroPass.value, agroStation: f.agroStation.value.trim(), fassLeer: f.fassLeer.value.trim(), fassVoll: f.fassVoll.value.trim(), wasserLeer: f.wasserLeer.value.trim(), wasserVoll: f.wasserVoll.value.trim(), startHeu: num(f.startHeu.value), startSilo: num(f.startSilo.value), startStroh: num(f.startStroh.value)
   });
   toast('Einstellungen gespeichert');
 });
