@@ -1,5 +1,5 @@
 // hofbuech - Hof-App (PWA). Daten lokal oder in Firestore (hoefe/{schluessel}/...).
-const VERSION = '1.53.0';
+const VERSION = '1.53.1';
 const DSK = () => window.matchMedia('(min-width:1100px)').matches; // Browser-Layout (Laptop/Monitor), Smartphone unverändert
 
 /* ---------- Helfer ---------- */
@@ -2003,13 +2003,14 @@ function anaKamera() {
 }
 
 // Wasserstand: eine Linie pro Jahr (sensoren/wasserstand_jahre vom Hintergrund-Job, laufendes Jahr zusätzlich aus serie365)
+const JV_AB = '2022'; // 2021 ist unvollständig (155 Tage) und bleibt weg (Entscheid Matthias)
 const JV_COL = ['#2E8B62', '#3E7CB1', '#E0A35C', '#7A5A9E', '#A3312A', '#8A918C', '#16201B', '#B8A04A'];
 function wsJahre(sx) {
   const D = S.sensoren.find(s => s.id === 'wasserstand_jahre'); if (!D || !D.jahre) return '';
   const J = {}; for (const y of Object.keys(D.jahre)) J[y] = [...D.jahre[y]];
   const t0 = Date.UTC(2024, 0, 1), tagNr = (m, d) => (Date.UTC(2024, m, d) - t0) / 864e5;
   for (const p of sx.serie365 || []) { const d = new Date(p[0]), y = d.getUTCFullYear(); (J[y] = J[y] || Array(366).fill(null))[tagNr(d.getUTCMonth(), d.getUTCDate())] = p[1]; }
-  const js = Object.keys(J).filter(y => J[y].some(v => v !== null)).sort().slice(-JV_COL.length); if (js.length < 2) return '';
+  const js = Object.keys(J).filter(y => y >= JV_AB && J[y].some(v => v !== null)).sort().slice(-JV_COL.length); if (js.length < 2) return '';
   const col = js.map((_, i) => JV_COL[js.length - 1 - i]), lab = Array(366).fill(''); MON.forEach((m, i) => { lab[tagNr(i, 1)] = m; });
   const tips = lab.map((_, i) => { const d = new Date(t0 + i * 864e5); return `${String(d.getUTCDate()).padStart(2, '0')}.${String(d.getUTCMonth() + 1).padStart(2, '0')}.: ` + [...js].reverse().filter(y => J[y][i] !== null).map(y => `${y} ${Math.round(J[y][i])} %`).join(' · '); });
   return `<div class="small muted" style="margin-top:8px">Mehrjahresvergleich (Tagesmittel, %)</div>${svgLines(js.map(y => J[y]), lab, col, 170, tips, true, false, 'jahr')}<div class="legend">${[...js].reverse().map((y, i) => `<span><i class="sw" style="background:${JV_COL[i]}"></i>${y}</span>`).join('')}</div>`;
