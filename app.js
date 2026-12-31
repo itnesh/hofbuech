@@ -1,5 +1,5 @@
 // hofbuech - Hof-App (PWA). Daten lokal oder in Firestore (hoefe/{schluessel}/...).
-const VERSION = '1.52.2';
+const VERSION = '1.52.3';
 const DSK = () => window.matchMedia('(min-width:1100px)').matches; // Browser-Layout (Laptop/Monitor), Smartphone unverändert
 
 /* ---------- Helfer ---------- */
@@ -2975,7 +2975,7 @@ async function akenzaWeb(id, deviceId, leer, voll) {
   for (const p of pts.filter(p => p[0] >= now - 30 * 864e5)) if (p[0] - lt >= 3 * 3600e3) { serie30.push(p); lt = p[0]; }
   const tag = {}; for (const p of filt(pts)) { const d = new Date(p[0] + 3600e3).toISOString().slice(0, 10); (tag[d] = tag[d] || []).push(p[1]); }
   const hm = {}; for (const p of (prev.serie365 || [])) if (p[0] >= now - 365 * 864e5) hm[p[0]] = p[1];
-  for (const d of Object.keys(tag)) { const v = tag[d], m = v.reduce((a, b) => a + b, 0) / v.length, q = ok ? pct(m) : m; hm[Date.parse(d + 'T12:00:00Z')] = Math.round(q * 10) / 10; }
+  for (const [i, d] of Object.keys(tag).sort().entries()) { if (!i && hm[Date.parse(d + 'T12:00:00Z')] !== undefined) continue; const v = tag[d], m = v.reduce((a, b) => a + b, 0) / v.length, q = ok ? pct(m) : m; hm[Date.parse(d + 'T12:00:00Z')] = Math.round(q * 10) / 10; }
   const bat = kB && typeof last.d[kB] === 'number' ? last.d[kB] : prev.last ? prev.last.batterie : null;
   const gT = lastOk ? lastOk[0] : pts.length ? pts[pts.length - 1][0] : 0, fr = rows.find(x => x.t > gT);
   const fehlerSeit = fr ? fr.t : null, fehlerInfo = fr ? { wert: last.d[kW] ?? null, src: last.d.src ?? null, srssi: last.d.srssi ?? null, zeit: last.t } : null;

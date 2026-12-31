@@ -36,10 +36,27 @@ async function batterie(deviceId) {
   }
   return null;
 }
+// Ganzes Jahr aus der akenza DB: POST mit skip (GET liefert unabhängig vom Enddatum immer nur die neusten 2000 Messungen).
+// Läuft einmal pro Gerät (Feld histVoll in Firestore), danach reicht stündlich die GET-Abfrage. Bei Fehler null, nächster Lauf versucht es wieder.
+const HIST_VOLL = 1;
+async function jahrLaden(deviceId, name) {
+  const gt = new Date(now - 366 * 864e5).toISOString(), seen = new Set(), arr = [];
+  for (let seite = 0, skip = 0; seite < 60; seite++) {
+    const r = await fetch(`https://api.akenza.io/v3/devices/${deviceId}/query`, { method: 'POST', headers: { 'x-api-key': set.akenzaKey, accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify({ topic: 'measurement', timestamp: { gt }, limit: 2000, skip }) });
+    if (!r.ok) { console.log(name, 'Jahr laden HTTP', r.status, 'Seite', seite + 1); return null; }
+    const j = await r.json(), a = Array.isArray(j) ? j : (j.data || j.items || j.results || []);
+    const neu = a.filter(x => { const k = x.timestamp || x.time || x.createdAt; if (seen.has(k)) return false; seen.add(k); return true; });
+    if (!neu.length) { console.log(name, 'Jahr geladen, Seiten', seite, 'Messungen', arr.length); return arr; }
+    arr.push(...neu); skip += a.length;
+  }
+  console.log(name, 'Jahr laden: zu viele Seiten'); return null;
+}
 async function akenza(id, deviceId, name, leer, voll) {
+  const vorher = (await base.collection('sensoren').doc(id).get()).data() || {};
+  const jahr = vorher.histVoll === HIST_VOLL ? null : await jahrLaden(deviceId, name).catch(e => { console.log(name, 'Jahr laden', e.message); return null; });
   // Seitenweise rückwärts laden bis 365 Tage
-  const von = now - 366 * 864e5; let ende = now + 3600e3, arr = [], j = null;
-  for (let seite = 0; seite < 12; seite++) {
+  const von = now - 366 * 864e5; let ende = now + 3600e3, arr = jahr || [], j = null;
+  for (let seite = 0; seite < 12 && !(jahr && jahr.length); seite++) {
     const qs = `topic=measurement&limit=2000&startDate=${encodeURIComponent(new Date(von).toISOString())}&endDate=${encodeURIComponent(new Date(ende).toISOString())}`;
     const r = await fetch(`https://api.akenza.io/v3/devices/${deviceId}/query?${qs}`, { headers: { 'x-api-key': set.akenzaKey, accept: 'application/json' } });
     if (!r.ok) { console.log(name, 'HTTP', r.status); detail((await r.text()).slice(0, 300)); if (!arr.length) return; break; }
@@ -67,7 +84,7 @@ async function akenza(id, deviceId, name, leer, voll) {
   const serie30 = []; let lastT = 0;
   for (const p of pts.filter(p => p[0] >= now - 30 * 864e5)) if (p[0] - lastT >= 3 * 3600e3) { serie30.push(p); lastT = p[0]; }
   const ref = base.collection('sensoren').doc(id);
-  const prev = (await ref.get()).data() || {};
+  const prev = vorher;
   detail(name, 'Vorher in Firestore: quelle', prev.quelle || 'job', 'aktualisiert', prev.aktualisiert ? new Date(prev.aktualisiert).toISOString() : '-', 'letzter Messwert', prev.last ? new Date(prev.last.zeit).toISOString() : '-');
   const wert = typeof last.d[kW] === 'number' ? last.d[kW] : null;
   const L = parseFloat(leer), V = parseFloat(voll);
@@ -81,8 +98,8 @@ async function akenza(id, deviceId, name, leer, voll) {
   const filt = a => ok ? a.filter(p => gut(pct(p[1]))) : a;
   const tag = {}; for (const p of filt(pts.filter(p => p[0] >= now - 365 * 864e5))) { const d = new Date(p[0] + 3600e3).toISOString().slice(0, 10); (tag[d] = tag[d] || []).push(p[1]); }
   const serie365x = Object.keys(tag).sort().map(d => { const v = tag[d]; const m = v.reduce((a, b) => a + b, 0) / v.length; const q = ok ? pct(m) : m; return { 0: Date.parse(d + 'T12:00:00Z'), 1: Math.round(q * 10) / 10 }; });
-  // akenza speichert nur ca. 3 Monate: Tageswerte in Firestore sammeln, bis 365 Tage
-  const hm = {}; for (const p of (prev.serie365 || [])) if (p[0] >= now - 365 * 864e5) hm[p[0]] = p[1]; for (const p of serie365x) hm[p[0]] = p[1];
+  // Stündlich kommen nur die neusten 2000 Messungen: ältere Tageswerte bleiben in Firestore, bis 365 Tage. Der älteste Tag der Abfrage ist angeschnitten und überschreibt keinen vorhandenen Wert
+  const hm = {}; for (const p of (prev.serie365 || [])) if (p[0] >= now - 365 * 864e5) hm[p[0]] = p[1]; serie365x.forEach((p, i) => { if ((jahr && jahr.length) || i || hm[p[0]] === undefined) hm[p[0]] = p[1]; });
   const hist = Object.keys(hm).map(Number).sort((a, b) => a - b).map(t => ({ 0: t, 1: hm[t] }));
   const fehler = ok ? pts.filter(p => !gut(pct(p[1]))).length : 0; if (fehler) console.log(name, 'Messfehler ignoriert', fehler);
   const gT = lastOk ? lastOk[0] : pts.length ? pts[pts.length - 1][0] : 0, fr = rows.find(x => x.t > gT);
@@ -97,7 +114,7 @@ async function akenza(id, deviceId, name, leer, voll) {
     if (stufe < alarm && stufe <= 50) { await push(`${name}: unter ${stufe}%`, `Aktuell ${Math.round(prozent)}% (${new Date(lastOk[0]).toLocaleString('de-CH', { timeZone: 'Europe/Zurich' })})`, './#/journale/' + id); alarm = stufe; }
     if (stufe > alarm) alarm = stufe; // wieder gefüllt -> Alarmstufe zurücksetzen
   }
-  await ref.set({ id, name, typ: 'fuellstand', einheit: prozent === null ? 'cm' : '%', keyWert: kW, keyBatterie: kB || null, last: { zeit: lastOk ? lastOk[0] : last.t, wert: lastOk ? lastOk[1] : wert, prozent, batterie: bat ?? null }, serie48: filt(serie48).map(conv), serie30: filt(serie30).map(conv), serie365: hist, alarm, fehlerSeit, fehlerInfo, fehlerPush, aktualisiert: now, quelle: 'job' });
+  await ref.set({ id, name, typ: 'fuellstand', einheit: prozent === null ? 'cm' : '%', keyWert: kW, keyBatterie: kB || null, last: { zeit: lastOk ? lastOk[0] : last.t, wert: lastOk ? lastOk[1] : wert, prozent, batterie: bat ?? null }, serie48: filt(serie48).map(conv), serie30: filt(serie30).map(conv), serie365: hist, alarm, fehlerSeit, fehlerInfo, fehlerPush, histVoll: jahr && jahr.length ? HIST_VOLL : prev.histVoll || null, aktualisiert: now, quelle: 'job' });
   console.log(name, 'ok, Punkte', pts.length, 'Tage', hist.length); detail(name, 'Wert', wert);
 }
 
@@ -178,13 +195,15 @@ if (set.akenzaKey) {
 async function wasserqualitaet() {
   await import('../wq.js'); const WQ = globalThis.WQ;
   const dev = set.sensWqs || WQ.DEVICE;
-  const rows = await WQ.laden(fetch, set.akenzaKey, dev, 366);
+  const ref = base.collection('sensoren').doc('wasserqualitaet');
+  const prev = (await ref.get()).data() || {};
+  const jahr = prev.histVoll === HIST_VOLL ? null : await jahrLaden(dev, 'Wasserqualität').catch(e => { console.log('Wasserqualität Jahr laden', e.message); return null; });
+  const voll = !!(jahr && jahr.length);
+  const rows = voll ? jahr.map(x => ({ t: Date.parse(x.timestamp || x.time || x.createdAt), d: x.data || x })).filter(x => x.t && x.d && typeof x.d === 'object').sort((a, b) => a.t - b.t) : await WQ.laden(fetch, set.akenzaKey, dev, 366);
   const pts = WQ.punkte(rows);
   if (!pts.length) return console.log('Wasserqualität: keine Daten', rows.length);
   detail('WQ Rohdaten 48h (Zeit|O2|EC|Temp|BatV):\n' + pts.filter(p => p.t >= now - 48 * 3600e3).map(p => [new Date(p.t).toLocaleString('de-CH', { timeZone: 'Europe/Zurich' }), p.do, p.ec, p.te, p.bat].join(' | ')).join('\n'));
-  const ref = base.collection('sensoren').doc('wasserqualitaet');
-  const prev = (await ref.get()).data() || {};
-  const r = WQ.auswerten(pts, set, prev, now);
+  const r = WQ.auswerten(pts, set, prev, now, voll);
   console.log('Wasserqualität ok, Punkte', pts.length); detail('Wasserqualität', JSON.stringify(r.last), 'Basis', JSON.stringify(r.basis), 'Alarme', r.alarme.map(a => a.k).join(',') || '-');
   // Push nur bei neuer Alarmart, zurücksetzen wenn wieder normal
   const sig = r.alarme.map(a => a.k).sort().join(',');
@@ -194,7 +213,7 @@ async function wasserqualitaet() {
   let stillPush = prev.stillPush || null;
   if (r.last && now - r.last.zeit > 6 * 3600e3) { if (stillPush !== r.last.zeit) { await push('Wasserqualität: keine Messwerte', `Letzte Messung ${new Date(r.last.zeit).toLocaleString('de-CH', { timeZone: 'Europe/Zurich' })}. Funk/Batterie prüfen.`, './#/journale/wasserqualitaet'); stillPush = r.last.zeit; } }
   else stillPush = null;
-  await ref.set({ ...r, alarmSig: sig, stillPush, quelle: 'job' });
+  await ref.set({ ...r, alarmSig: sig, stillPush, histVoll: voll ? HIST_VOLL : prev.histVoll || null, quelle: 'job' });
 }
 if (set.akenzaKey && set.sensWqs !== '') await wasserqualitaet().catch(e => console.log('Wasserqualität', e.message));
 

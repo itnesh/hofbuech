@@ -46,7 +46,7 @@
   })).filter(p => p.do !== null || p.ec !== null);
 
   // Auswertung: letzte Werte, Basis, Alarme, Verlauf (48 h, 30 Tage, 365 Tage Tagesmittel)
-  WQ.auswerten = (pts, set, prev, now) => {
+  WQ.auswerten = (pts, set, prev, now, voll) => {
     prev = prev || {}; const ab = WQ.abMs(set.wqAb), G = WQ.grenzen(set);
     const echt = pts.filter(p => p.t >= ab);
     const last = echt.length ? echt[echt.length - 1] : null;
@@ -63,11 +63,12 @@
     const serie48 = echt.filter(p => p.t >= now - 48 * 3600e3).map(keep);
     const serie30 = []; let lt = 0;
     for (const p of echt.filter(p => p.t >= now - 30 * 864e5)) if (p.t - lt >= 3 * 3600e3) { serie30.push(keep(p)); lt = p.t; }
-    // Tagesmittel: akenza hält nur ca. 3 Monate, daher in Firestore bis 365 Tage weiterführen
+    // Tagesmittel: normale Abfragen liefern nur die neusten 2000 Messungen, daher in Firestore bis 365 Tage weiterführen.
+    // Der älteste Tag einer solchen Abfrage ist angeschnitten und überschreibt keinen vorhandenen Wert (voll = ganzes Jahr geladen)
     const tag = {}; for (const p of echt) { const d = new Date(p.t + 3600e3).toISOString().slice(0, 10); (tag[d] = tag[d] || []).push(p); }
     const hm = {}; const abTag = Date.parse(new Date(ab + 3600e3).toISOString().slice(0, 10) + 'T12:00:00Z');
     for (const p of (prev.serie365 || [])) if (p.t >= now - 365 * 864e5 && p.t >= abTag) hm[p.t] = keep(p);
-    for (const d of Object.keys(tag)) { const a = tag[d], t = Date.parse(d + 'T12:00:00Z'); hm[t] = { t, do: r(mean(a.map(p => p.do)), 2), ec: r(mean(a.map(p => p.ec)), 0), te: r(mean(a.map(p => p.te)), 1) }; }
+    for (const [i, d] of Object.keys(tag).sort().entries()) { const a = tag[d], t = Date.parse(d + 'T12:00:00Z'); if (!voll && !i && hm[t]) continue; hm[t] = { t, do: r(mean(a.map(p => p.do)), 2), ec: r(mean(a.map(p => p.ec)), 0), te: r(mean(a.map(p => p.te)), 1) }; }
     const serie365 = Object.keys(hm).map(Number).sort((a, b) => a - b).map(t => hm[t]);
     return {
       id: 'wasserqualitaet', name: 'Wasserqualität', typ: 'wasserqualitaet',
