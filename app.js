@@ -1,5 +1,5 @@
 // hofbuech - Hof-App (PWA). Daten lokal oder in Firestore (hoefe/{schluessel}/...).
-const VERSION = '1.52.0';
+const VERSION = '1.52.1';
 const DSK = () => window.matchMedia('(min-width:1100px)').matches; // Browser-Layout (Laptop/Monitor), Smartphone unverändert
 
 /* ---------- Helfer ---------- */
@@ -1362,25 +1362,36 @@ function svgBars(series, labels, colors, h = 150) {
   return `<svg viewBox="0 0 ${W} ${h}" width="100%" role="img" aria-label="Diagramm">${g}</svg>`;
 }
 const CHARTS = {};
-function svgLines(series, labels, colors, h = 150, tips = null, dyn = false, alle = false) {
+// Zeitachse: bis 120 Tage Daten mit Datum (TT.MM.), darüber Monatsanfänge
+function zeitTicks(a, b) {
+  const T = [], tage = (b - a) / 864e5, A = new Date(a);
+  if (tage > 120) for (let d = new Date(A.getFullYear(), A.getMonth() + 1, 1); +d <= b; d.setMonth(d.getMonth() + 1)) T.push([+d, d.getMonth() ? MON[d.getMonth()] : 'Jan ' + String(d.getFullYear()).slice(2)]);
+  else for (let d = new Date(a), s = Math.max(1, Math.ceil(tage / 6)); +d <= b; d.setDate(d.getDate() + s)) T.push([+d, `${d.getDate()}.${d.getMonth() + 1}.`]);
+  return T;
+}
+const seitTxt = p => p.length ? `Tagesmittel, Daten seit ${new Date(p[0]).toLocaleDateString('de-CH', { day: '2-digit', month: '2-digit', year: 'numeric' })}` : '';
+// ts: Zeitstempel je Punkt, dann liegt jeder Punkt am echten Datum statt gleichmässig verteilt
+function svgLines(series, labels, colors, h = 150, tips = null, dyn = false, alle = false, ts = null) {
   const W = chartW(), pad = 26, n = labels.length, fein = dyn === 'fein', zf = v => fein ? v.toFixed(1) : nf(v), all = series.flat().filter(v => v !== null && v !== undefined);
   let mx = Math.max(1, ...all), mn = Math.min(0, ...all);
   if (fein && all.length) { mn = Math.floor((Math.min(...all) - 0.1) * 2) / 2; mx = Math.ceil((Math.max(...all) + 0.1) * 2) / 2; }
   else if (dyn && all.length) { const a = Math.min(...all), b = Math.max(...all), p = Math.max(1, (b - a) * 0.12); mn = Math.max(0, Math.floor(a - p)); mx = dyn === 'frei' ? Math.ceil(b + p) : Math.min(100, Math.ceil(b + p)); if (mx - mn < 4) { mn = Math.max(0, mn - 2); mx = mn + 4; } }
-  const x = i => pad + i * (W - pad - 6) / Math.max(1, n - 1), y = v => 8 + (mx - v) / (mx - mn || 1) * (h - 30);
+  const zt = ts && n > 1 && ts[n - 1] > ts[0], xt = t => pad + (t - ts[0]) / (ts[n - 1] - ts[0]) * (W - pad - 6);
+  const x = i => zt ? xt(ts[i]) : pad + i * (W - pad - 6) / Math.max(1, n - 1), y = v => 8 + (mx - v) / (mx - mn || 1) * (h - 30);
   let g = `<line x1="${pad}" x2="${W}" y1="${y(mn > 0 ? mn : 0)}" y2="${y(mn > 0 ? mn : 0)}" stroke="#E2E4DF"/><text x="0" y="12" font-size="9" fill="#5F6862">${zf(mx)}</text>${mn !== 0 || dyn ? `<text x="0" y="${y(mn) - 2}" font-size="9" fill="#5F6862">${zf(mn)}</text>` : ''}`;
   series.forEach((s, k) => { g += `<polyline fill="none" stroke="${colors[k]}" stroke-width="2.2" stroke-linejoin="round" points="${s.map((v, i) => v === null || v === undefined ? '' : `${x(i)},${y(v)}`).filter(Boolean).join(' ')}"/>`; });
-  labels.forEach((l, i) => { if (alle || i % Math.ceil(n / 8) === 0) g += `<text x="${x(i)}" y="${h - 4}" font-size="9" text-anchor="middle" fill="#5F6862">${l}</text>`; });
+  if (zt) zeitTicks(ts[0], ts[n - 1]).forEach(([t, l]) => { if (xt(t) <= W - 14) g += `<text x="${xt(t)}" y="${h - 4}" font-size="9" text-anchor="middle" fill="#5F6862">${l}</text>`; });
+  else labels.forEach((l, i) => { if (alle || i % Math.ceil(n / 8) === 0) g += `<text x="${x(i)}" y="${h - 4}" font-size="9" text-anchor="middle" fill="#5F6862">${l}</text>`; });
   const id = 'c' + Math.random().toString(36).slice(2, 8);
-  CHARTS[id] = { n, W, pad, h, tips: tips || labels.map((l, i) => `${l}: ${series.map(s => s[i] === null || s[i] === undefined ? '-' : nf(s[i])).join(' / ')}`), ys: series.map(s => s.map(v => v === null || v === undefined ? null : y(v))), colors };
+  CHARTS[id] = { n, W, pad, h, xs: labels.map((_, i) => x(i)), tips: tips || labels.map((l, i) => `${l}: ${series.map(s => s[i] === null || s[i] === undefined ? '-' : nf(s[i])).join(' / ')}`), ys: series.map(s => s.map(v => v === null || v === undefined ? null : y(v))), colors };
   g += `<line class="cur" x1="-10" x2="-10" y1="4" y2="${h - 16}" stroke="#16201B" stroke-width="1" stroke-dasharray="3 3"/><g class="dots"></g>`;
   return `<div class="chart"><div class="tip"></div><svg data-chart="${id}" viewBox="0 0 ${W} ${h}" width="100%" role="img" aria-label="Diagramm, antippen für Werte">${g}</svg></div>`;
 }
 function chartTap(svg, clientX) {
   const c = CHARTS[svg.dataset.chart]; if (!c) return;
   const r = svg.getBoundingClientRect(), vx = (clientX - r.left) / r.width * c.W;
-  const i = Math.max(0, Math.min(c.n - 1, Math.round((vx - c.pad) / (c.W - c.pad - 6) * (c.n - 1))));
-  const xx = c.pad + i * (c.W - c.pad - 6) / Math.max(1, c.n - 1);
+  let i = 0; c.xs.forEach((q, j) => { if (Math.abs(q - vx) < Math.abs(c.xs[i] - vx)) i = j; });
+  const xx = c.xs[i];
   const ln = svg.querySelector('.cur'); ln.setAttribute('x1', xx); ln.setAttribute('x2', xx);
   svg.querySelector('.dots').innerHTML = c.ys.map((ys, k) => ys[i] === null ? '' : `<circle cx="${xx}" cy="${ys[i]}" r="4" fill="${c.colors[k]}" stroke="#fff" stroke-width="1.5"/>`).join('');
   const tip = svg.parentElement.querySelector('.tip'); tip.textContent = c.tips[i]; tip.style.display = 'block';
@@ -1487,21 +1498,21 @@ function anaWq() {
   const bs = k => `<span class="stat"><b>${B && B[k] !== null ? nf(B[k]) : '-'}</b><span>Basis${WQ.F[k].unit ? ' ' + WQ.F[k].unit : ''}</span></span>`;
   const R = UI.wqR || '48h', ser = R === '365t' ? sx.serie365 || [] : R === '30t' ? sx.serie30 || [] : sx.serie48 || [];
   const lab = t => { const d = new Date(t); return R === '48h' ? d.getHours() + 'h' : R === '30t' ? d.getDate() + '.' + (d.getMonth() + 1) : MON[d.getMonth()]; };
-  const ft = R === '365t' ? zd : zt;
+  const ft = R === '365t' ? zd : zt, jt = p => R === '365t' ? p.map(x => x.t) : null;
   const wsx = S.sensoren.find(x => x.id === 'wasserstand'), wsSer = (wsx ? (R === '365t' ? wsx.serie365 : R === '30t' ? wsx.serie30 : wsx.serie48) || [] : []).map(p => [p[0], p[1]]).filter(p => p[1] !== null && p[1] !== undefined);
   const wsTol = R === '365t' ? 864e5 : R === '30t' ? 6 * 3600e3 : 2 * 3600e3;
   const wsAm = t => { let b = null, bd = Infinity; for (const p of wsSer) { const d = Math.abs(p[0] - t); if (d < bd) { bd = d; b = p; } } return b && bd <= wsTol ? b[1] : null; };
   const wsTxt = t => { const v = wsAm(t); return v === null ? '' : ` · Wasserstand ${Math.round(v)} %`; };
   const gn = n => n ? ` · <span title="Sensor">${esc(n)}</span>` : '';
-  const wsChart = () => { const v = ser.map(x => wsAm(x.t)); return v.filter(x => x !== null).length > 1 ? `<div class="small muted">Wasserstand (%)${gn('Tekelek TEK 766')}</div>${svgLines([v], ser.map(x => lab(x.t)), ['#3E7CB1'], 90, ser.map((x, i) => `${ft(x.t)} · ${v[i] === null ? '-' : Math.round(v[i]) + ' %'}`), 'frei')}` : ''; };
-  const chart = k => { const f = WQ.F[k], p = ser.filter(x => x[k] !== null && x[k] !== undefined); return `<div class="small muted" style="margin-top:8px">${f.label}${f.unit ? ` (${f.unit})` : ''}${B && B[k] !== null ? ` · Basis ${nf(B[k])}` : ''}${gn(f.sensor)}</div>${p.length > 1 ? svgLines([p.map(x => x[k])], p.map(x => lab(x.t)), [f.col], 120, p.map(x => `${ft(x.t)} · ${nf(x[k])} ${f.unit}${wsTxt(x.t)}`), 'frei') : '<div class="empty">Noch zu wenige Messungen.</div>'}`; };
+  const wsChart = () => { const v = ser.map(x => wsAm(x.t)); return v.filter(x => x !== null).length > 1 ? `<div class="small muted">Wasserstand (%)${gn('Tekelek TEK 766')}</div>${svgLines([v], ser.map(x => lab(x.t)), ['#3E7CB1'], 90, ser.map((x, i) => `${ft(x.t)} · ${v[i] === null ? '-' : Math.round(v[i]) + ' %'}`), 'frei', false, jt(ser))}` : ''; };
+  const chart = k => { const f = WQ.F[k], p = ser.filter(x => x[k] !== null && x[k] !== undefined); return `<div class="small muted" style="margin-top:8px">${f.label}${f.unit ? ` (${f.unit})` : ''}${B && B[k] !== null ? ` · Basis ${nf(B[k])}` : ''}${gn(f.sensor)}</div>${p.length > 1 ? svgLines([p.map(x => x[k])], p.map(x => lab(x.t)), [f.col], 120, p.map(x => `${ft(x.t)} · ${nf(x[k])} ${f.unit}${wsTxt(x.t)}`), 'frei', false, jt(p)) : '<div class="empty">Noch zu wenige Messungen.</div>'}`; };
   const temp = ser.filter(x => x.te !== null && x.te !== undefined);
   return `${ban}${(sx.alarme || []).length ? `<div class="note" style="margin:8px 0"><b>Starke Veränderung:</b> ${esc(sx.alarme.map(a => a.text).join(' · '))}. Reservoir und Zulauf prüfen.</div>` : ''}${alt ? `<div class="note small" style="margin:8px 0">Letzte Messung ${zt(L.zeit)}, seither keine Daten. Funk/Batterie prüfen.</div>` : ''}
   <div class="stats"><div class="stats-row"><span class="stats-h">Aktuell</span>${st('do')}${st('ec')}</div>
   <div class="stats-row"><span class="stats-h">Basis 7 T.</span>${bs('do')}${bs('ec')}</div>
   <div class="stats-row"><span class="stats-h">Weitere</span><span class="stat"><b>${L.te === null || L.te === undefined ? '-' : nf(L.te)}</b><span>Wasser °C</span></span><span class="stat"><b>${L.bat === null || L.bat === undefined ? '-' : nf(L.bat)}</b><span>Batterie V</span></span><span class="stat"><b class="zeit">${zt(L.zeit)}</b><span>Messung</span></span></div></div>
   <div class="chips" style="margin:12px 0 4px">${[['48h', '48 Std.'], ['30t', '30 Tage'], ['365t', '365 Tage']].map(([v, l]) => `<button type="button" class="chip ${R === v ? 'on' : ''}" data-act="wqr" data-v="${v}">${l}</button>`).join('')}</div>
-  <div class="card">${wsChart()}${chart('do')}${chart('ec')}${temp.length > 1 ? `<div class="small muted" style="margin-top:8px">Wassertemperatur (°C)</div>${svgLines([temp.map(x => x.te)], temp.map(x => lab(x.t)), ['#E0A35C'], 100, temp.map(x => `${ft(x.t)} · ${nf(x.te)} °C`), 'frei')}` : ''}</div>
+  <div class="card">${R === '365t' && ser.length ? `<div class="small muted" style="margin-bottom:8px">${seitTxt(ser.map(x => x.t))}</div>` : ''}${wsChart()}${chart('do')}${chart('ec')}${temp.length > 1 ? `<div class="small muted" style="margin-top:8px">Wassertemperatur (°C)</div>${svgLines([temp.map(x => x.te)], temp.map(x => lab(x.t)), ['#E0A35C'], 100, temp.map(x => `${ft(x.t)} · ${nf(x.te)} °C`), 'frei', false, jt(temp))}` : ''}</div>
   <p class="small muted" style="margin:8px 4px">Alarm bei Leitfähigkeit ±${nf(G.ec)} % oder Sauerstoff -${nf(G.do)} mg/L gegenüber der Basis (Median der letzten 7 Tage ohne die letzten 6 Std., Daten ab ${esc(S.set.wqAb || WQ.AB)}). ${B ? `Basis aus ${B.n} Messungen.` : 'Basis wird aufgebaut (mind. 12 Messungen nötig), bis dahin kein Alarm.'} Push stündlich über den Hintergrund-Job. Leitfähigkeit noch unkalibriert.</p>
   <div class="small muted" style="margin:0 4px">Aktualisiert ${sx.aktualisiert ? esc(new Date(sx.aktualisiert).toLocaleString('de-CH')) : '-'}</div>`;
 }
@@ -1996,9 +2007,9 @@ function sensorKarte(sx) {
   const zd = t => { const d = new Date(t); return `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}.${d.getFullYear()}`; };
   const u = pc ? '%' : 'cm';
   const fi = sx.fehlerInfo, fwarn = sx.fehlerSeit ? `<div class="note" style="margin:8px 0"><b>Seit ${zt(sx.fehlerSeit)} nur Fehlmessungen.</b> Angezeigt wird der letzte gültige Wert. Letzte Messung ${fi ? `${zt(fi.zeit)}: ${fi.wert ?? '-'} cm, SRC ${fi.src ?? '-'}, SRSSI ${fi.srssi ?? '-'}` : ''} (Fehlecho: SRSSI unter 4, SRC 0, oder SRC 1-2 mit SRSSI unter 8; ausserdem Füllstand ausserhalb 0-100 %). Sensor prüfen: Kondenswasser, Reif, Spinnennetz, Gegenstand im Schallweg.</div>` : '';
-  const line = (pts, fmtL, ft = zt) => pts.length > 1 ? svgLines([pts.map(p => p[1])], pts.map(p => fmtL(p[0])), ['#2E8B62'], 130, pts.map(p => `${ft(p[0])} · ${nf(Math.round(p[1] * 10) / 10)} ${u}`), pc) : '<div class="empty">Keine Daten.</div>';
+  const line = (pts, fmtL, ft = zt, zeit = false) => pts.length > 1 ? svgLines([pts.map(p => p[1])], pts.map(p => fmtL(p[0])), ['#2E8B62'], 130, pts.map(p => `${ft(p[0])} · ${nf(Math.round(p[1] * 10) / 10)} ${u}`), pc, false, zeit ? pts.map(p => p[0]) : null) : '<div class="empty">Keine Daten.</div>';
   return `${fwarn}<div class="stats"><div class="stats-row"><span class="stats-h">Aktuell</span><span class="stat ${low ? 'low' : ''}"><b>${v === null ? '-' : nf(Math.round(v))}<small style="font-size:11px"> ${u}</small></b><span>${pc ? 'Füllstand' : 'Abstand (ullage)'}</span></span><span class="stat"><b>${bat === null || bat === undefined ? '-' : nf(bat)}</b><span>Batterie %</span></span><span class="stat"><b class="zeit">${sx.last && sx.last.zeit ? zt(sx.last.zeit) : '-'}</b><span>Messung</span></span></div></div>
-  <div class="card" style="margin-top:8px"><div class="small muted">Letzte 48 Stunden</div>${line(pts48, t => new Date(t).getHours() + 'h')}<div class="small muted" style="margin-top:8px">Letzte 30 Tage</div>${line(pts30, t => { const d = new Date(t); return d.getDate() + '.' + (d.getMonth() + 1); })}<div class="small muted" style="margin-top:8px">Letzte 365 Tage (Tagesmittel)</div>${pts365.length > 1 ? line(pts365, t => MON[new Date(t).getMonth()], zd) : '<div class="empty">Jahresverlauf wird beim nächsten Abgleich geladen.</div>'}</div>`;
+  <div class="card" style="margin-top:8px"><div class="small muted">Letzte 48 Stunden</div>${line(pts48, t => new Date(t).getHours() + 'h')}<div class="small muted" style="margin-top:8px">Letzte 30 Tage</div>${line(pts30, t => { const d = new Date(t); return d.getDate() + '.' + (d.getMonth() + 1); })}<div class="small muted" style="margin-top:8px">Letzte 365 Tage (${seitTxt(pts365.map(p => p[0])) || 'Tagesmittel'})</div>${pts365.length > 1 ? line(pts365, t => MON[new Date(t).getMonth()], zd, true) : '<div class="empty">Jahresverlauf wird beim nächsten Abgleich geladen.</div>'}</div>`;
 }
 function agroKarte(a) {
   if (!a) return '';
