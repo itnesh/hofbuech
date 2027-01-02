@@ -194,7 +194,13 @@ body.lock{position:fixed;left:0;right:0;overflow:hidden}.sheet-b{overscroll-beha
 #hlogo{height:40px;width:auto;margin-right:6px}
 .av{position:relative}
 .av svg{width:24px;height:24px}
-.av .trg{position:absolute;right:-3px;top:-3px;width:13px;height:13px;border-radius:99px;background:#E25C8A;box-shadow:0 0 0 2px #fff}
+.trg{display:inline-flex;align-items:center;justify-content:center;width:17px;height:17px;border-radius:99px;color:#fff;box-shadow:0 0 0 2px #fff;flex:0 0 auto}
+.trg.ok{background:#2E8B62}
+.trg.offen{background:#B8641A}
+.av .trg{position:absolute;right:-5px;top:-5px}
+.av .trg svg,.trg svg{width:12px;height:12px}
+.trg-leg{display:flex;flex-wrap:wrap;gap:6px 16px;margin:8px 4px 0}
+.trg-leg span{display:inline-flex;align-items:center;gap:7px}
 .row .s.wrap,.row .t.wrap{white-space:normal}
 .chk{width:30px;height:30px;border-radius:9px;border:2px solid #C3C8C2;background:#fff;display:flex;align-items:center;justify-content:center;flex:0 0 auto;cursor:pointer;color:#fff;padding:0}
 .chk.on{background:var(--green);border-color:var(--green)}

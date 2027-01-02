@@ -47,8 +47,14 @@ for (const t of tiere.filter(aktiv)) {
     const faellig = !tk ? addDays(bes.datum, 38) : tk.resultat === 'unsicher' ? addDays(tk.datum, 14) : null;
     if (faellig === today) { msgs.push(`Trächtigkeitskontrolle fällig: ${name(t)}`); ziel = './#/start'; }
   } else {
-    const br = [...evOf(t.id, 'brunst'), ...evOf(t.id, 'brunstkontrolle').filter(e => e.resultat === 'bruenstig')].sort((a, b) => a.datum < b.datum ? -1 : 1).filter(e => !cal || e.datum > cal.datum).pop();
-    if (br) { let nx = addDays(br.datum, 21); while (nx < today) nx = addDays(nx, 21); hit(nx, [1, 0], `Gepl. Brunst: ${name(t)}`); }
+    const alle = [...evOf(t.id, 'brunst'), ...evOf(t.id, 'brunstkontrolle').filter(e => e.resultat === 'bruenstig')].sort((a, b) => a.datum < b.datum ? -1 : 1).filter(e => !cal || e.datum > cal.datum);
+    // wie brunstBasis und zyklusTage in app.js: echte Zykluslänge (Besamung bis erste Brunst, 18-24 Tage), sonst 21
+    const br = bes && !(alle.length && alle[alle.length - 1].datum >= bes.datum) ? bes : alle[alle.length - 1];
+    if (br) {
+      const b0 = evOf(t.id, 'besamung').filter(e => e.datum < br.datum).pop();
+      const zl = b0 ? alle.filter(e => e.datum <= br.datum).map(e => diff(b0.datum, addDays(e.datum, { vor: 1, nach: -1 }[e.phase] || 0))).filter(n => n >= 18 && n <= 24) : [], zy = zl.length ? Math.min(...zl) : 21;
+      let nx = addDays(br.datum, zy); while (nx < today) nx = addDays(nx, zy); hit(nx, [1, 0], `Gepl. Brunst: ${name(t)}`);
+    }
   }
 }
 for (const b of beh) if (b.freiAb) hit(b.freiAb, [0], `Absetzfrist endet: ${(b.tierIds || []).map(id => name(tiere.find(t => t.id === id) || {})).concat(b.tierText || []).join(', ')} (${b.medikament || ''})`);

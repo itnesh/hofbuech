@@ -1,5 +1,5 @@
 // hofbuech - Hof-App (PWA). Daten lokal oder in Firestore (hoefe/{schluessel}/...).
-const VERSION = '1.53.3';
+const VERSION = '1.54.0';
 const DSK = () => window.matchMedia('(min-width:1100px)').matches; // Browser-Layout (Laptop/Monitor), Smartphone unverändert
 
 /* ---------- Helfer ---------- */
@@ -218,8 +218,8 @@ function agenda(tage = 150) {
       const k = addDays(l.bes.datum, 21); if (!ci.s.brunstk && k >= addDays(d, -2)) it.push({ d: k, k: 'Brunstkontrolle', n, id: t.id, c: 'blue', cat: 'zucht' });
     } else {
       const cb = ckAktuell(t); if (cb) for (const r of ckRegeln(ckInfo(t, cb))) if (/^(tag|tvd)/.test(r.id)) it.push({ d: ckMsZ(r.um).slice(0, 10), k: 'Kontrolle', n, s: r.id === 'tvd' ? 'Ohrmarken + TVD-Meldung' : r.text, link: `#/tier/${t.id}/checkliste`, c: 'green', cat: 'abkalbung' });
-      const br = evOf(t.id).filter(e => e.typ === 'brunst' || e.typ === 'brunstkontrolle' && e.resultat === 'bruenstig').filter(e => !l.cal || e.datum > l.cal.datum).pop();
-      if (br) { const t0 = br.zeit ? new Date(`${br.datum}T${br.zeit}`) : pd(br.datum), off = { vor: 12, nach: -12 }[br.phase] || 0, st = iso(new Date(t0.getTime() + off * 3600e3)); let nx = addDays(st, 21); while (addDays(nx, 1) < d) nx = addDays(nx, 21); const wt = x => `${['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'][pd(x).getDay()]} ${+x.slice(8, 10)}.${+x.slice(5, 7)}.`; it.push({ d: nx, k: 'Gepl. Brunst', n, s: `${wt(nx)} - ${wt(addDays(nx, 1))}`, verbot: imVerbot(nx), id: t.id, c: imVerbot(nx) ? 'red' : 'blue', cat: 'zucht' }); }
+      const br = brunstBasis(t.id, l.cal);
+      if (br) { const t0 = br.zeit ? new Date(`${br.datum}T${br.zeit}`) : pd(br.datum), off = { vor: 12, nach: -12 }[br.phase] || 0, st = iso(new Date(t0.getTime() + off * 3600e3)); const zy = zyklusTage(t.id, br.datum); let nx = addDays(st, zy); while (addDays(nx, 1) < d) nx = addDays(nx, zy); const wt = x => `${['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'][pd(x).getDay()]} ${+x.slice(8, 10)}.${+x.slice(5, 7)}.`; it.push({ d: nx, k: 'Gepl. Brunst', n, s: `${wt(nx)} - ${wt(addDays(nx, 1))}`, verbot: imVerbot(nx), id: t.id, c: imVerbot(nx) ? 'red' : 'blue', cat: 'zucht' }); }
     }
   }
   for (const y of [+d.slice(0, 4), +d.slice(0, 4) + 1]) { const [a, b] = alpFenster(y); const ist = alpIst()[String(y)]; if (!ist) it.push({ d: a, k: 'Gepl. Alpauffahrt', n: '', c: 'grey', cat: 'auslauf' }); if (!ist || !ist[1]) it.push({ d: b, k: 'Gepl. Alpabfahrt', n: '', c: 'grey', cat: 'auslauf' }); }
@@ -614,7 +614,8 @@ function vTiere() {
   </div>
   ${tlTiere.length ? `<div class="sec-t">Zeitachse (heute ±365 Tage)</div>${timeline(tlTiere)}` : ''}
   <div class="sec-t">${list.length} Tiere</div>
-  <div class="list zw" style="--zc:${zwSpalten(list.length)}">${list.length ? list.map(t => tierRow(t, d)).join('') : '<div class="empty">Keine Tiere.</div>'}</div>`;
+  <div class="list zw" style="--zc:${zwSpalten(list.length)}">${list.length ? list.map(t => tierRow(t, d)).join('') : '<div class="empty">Keine Tiere.</div>'}</div>
+  ${list.some(t => (lakt(t) || {}).status === 'Besamt') ? `<p class="small muted trg-leg"><span>${trgIcon(true)}Trächtigkeit bestätigt</span><span>${trgIcon(false)}unbestätigt</span></p>` : ''}`;
 }
 // Browser: Spaltenzahl so wählen, dass keine Kachel leer bleibt (z.B. 8 Tiere = 4 x 2)
 function zwSpalten(n) {
@@ -637,7 +638,7 @@ function tierRow(t, d = today()) {
   const m = alterMt(t);
   const hl = aktiv(t) && l && ((l.status === 'Unbesamt' && (m === null || m >= S.set.unbesamtAb)) || (l.status === 'Besamt' && diff(d, l.erwartet) <= S.set.baldTage));
   const trg = l && l.status === 'Besamt';
-  return `<a class="row ${hl ? 'hl' : ''}" href="#/tier/${t.id}"><span class="av ${kat.toLowerCase()}">${TIC[kat]}${trg ? '<i class="trg" title="tragend"></i>' : ''}</span><div class="main"><span class="t">${esc(t.name || t.ohrmarke)}${t.ohrmarke ? ` <span class="om">${kurzOM(t.ohrmarke)}</span>` : ''}${t.geschlecht === 'm' ? ' <span class="om">♂</span>' : ''}</span><span class="s">${esc(sub)}</span></div>${pill}</a>`;
+  return `<a class="row ${hl ? 'hl' : ''}" href="#/tier/${t.id}"><span class="av ${kat.toLowerCase()}">${TIC[kat]}${trg ? trgIcon(tkBestaetigt(t, l)) : ''}</span><div class="main"><span class="t">${esc(t.name || t.ohrmarke)}${t.ohrmarke ? ` <span class="om">${kurzOM(t.ohrmarke)}</span>` : ''}${t.geschlecht === 'm' ? ' <span class="om">♂</span>' : ''}</span><span class="s">${esc(sub)}</span></div>${pill}</a>`;
 }
 function timeline(tiere) {
   const d = today(), start = addDays(d, -365), end = addDays(d, 365);
@@ -724,6 +725,9 @@ function vTier(t) {
 // Hauptbrunst 12-24 h (steht = Duldungsreflex), Eisprung ca. 24-36 h nach Beginn Stehen.
 // Optimal besamen 12-24 h nach Beginn des Stehens (AM/PM-Regel). Nachbrunst: steht nicht mehr, Schleim/Abbluten.
 const BK_RES = [['ruhig', 'keine Brunst'], ['bruenstig', 'wieder brünstig']];
+// Trächtigkeit bestätigt = Trächtigkeitskontrolle "tragend" zur aktuellen Besamung, sonst unbestätigt
+const tkBestaetigt = (t, l) => { const u = ckInfo(t, l.bes).s.us; return !!u && u.w === 'tragend'; };
+const trgIcon = ok => `<i class="trg ${ok ? 'ok' : 'offen'}" role="img" aria-label="Trächtigkeit ${ok ? 'bestätigt' : 'unbestätigt'}" title="Trächtigkeit ${ok ? 'bestätigt' : 'unbestätigt'}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ok ? '<path d="M5 12.5l4.5 4.5L19 7.5"/>' : '<path d="M7.5 8a4.5 4.5 0 1 1 6.6 4c-1.5.8-2.1 1.5-2.1 2.8M12 20v.1"/>'}</svg></i>`;
 const TK_RES = [['tragend', 'tragend'], ['unsicher', 'unsicher'], ['leer', 'leer']];
 const BR_PHASE = [['vor', 'Springt auf'], ['haupt', 'Steht'], ['nach', 'Vorbei / Blut'], ['', 'unklar']];
 const BR_PH_TXT = { vor: 'Vorbrunst (springt auf, steht nicht)', haupt: 'Hauptbrunst (steht)', nach: 'Nachbrunst (vorbei)' };
@@ -735,15 +739,27 @@ function brunstInfo(e) {
   return { tag0: e.datum, von: null, bis: null };
 }
 const brTag0 = e => brunstInfo(e).tag0;
+const istBrunst = e => e.typ === 'brunst' || e.typ === 'brunstkontrolle' && e.resultat === 'bruenstig';
+// Zykluslänge der Kuh: Tage von der letzten (erfolglosen) Besamung bis zur ersten Brunst danach. Nur plausible 18-24 Tage, sonst Richtwert 21. Gleiche Regel in scripts/push.mjs
+function zyklusTage(tierId, bis, neu) {
+  const b = besOf(tierId).filter(e => e.datum < bis).pop(); if (!b) return 21;
+  const L = evOf(tierId).filter(istBrunst).concat(neu || []).filter(e => e.datum <= bis).map(e => diff(b.datum, brTag0(e))).filter(n => n >= 18 && n <= 24);
+  return L.length ? Math.min(...L) : 21;
+}
+// Ausgangspunkt der Brunstprognose: letzte Brunst seit dem Abkalben, oder die leere Besamung, wenn danach keine Brunst erfasst ist
+function brunstBasis(tierId, cal) {
+  const nach = e => !cal || e.datum > cal.datum, br = evOf(tierId).filter(istBrunst).filter(nach).pop(), b = besOf(tierId).filter(e => e.leer && nach(e)).pop();
+  return b && (!br || br.datum < b.datum) ? b : br;
+}
 function fmtDT(d0) { const d = new Date(Math.round(d0.getTime() / 18e5) * 18e5); return `${['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'][d.getDay()]} ${d.getDate()}.${d.getMonth() + 1}. ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; }
 function brunstCalc(v) {
-  const b = brunstInfo(v), nx = addDays(b.tag0, 21);
+  const b = brunstInfo(v), zy = v.tierId ? zyklusTage(v.tierId, v.datum, [v]) : 21, nx = addDays(b.tag0, zy);
   let t = '';
   if (v.phase === 'vor') t = `Hauptbrunst (Stehen) erwartet ca. <b>${fmtDT(b.haupt[0])} - ${fmtDT(b.haupt[1])}</b>. Weiter beobachten und sobald sie steht als <b>Steht</b> erfassen, dann wird der Termin genauer.<br>Besamen voraussichtlich <b>${fmtDT(b.von)} - ${fmtDT(b.bis)}</b>.`;
   else if (v.phase === 'haupt') t = `Besamen <b>${fmtDT(b.von)} - ${fmtDT(b.bis)}</b> (12-24 h nach erstem Stehen). Steht sie schon länger, eher am Anfang des Fensters.`;
   else if (v.phase === 'nach') t = `Hauptbrunst vorbei, Eisprung läuft. Besamung nur noch bis ca. <b>${fmtDT(b.bis)}</b> sinnvoll, sonst nächste Brunst abwarten.`;
   else t = 'Phase wählen: <b>Springt auf</b> = Vorbrunst, <b>Steht</b> = Hauptbrunst, <b>Vorbei</b> = Nachbrunst. Daraus wird der Besamungszeitpunkt berechnet.';
-  return `${t}<br>Nächste Brunst ca. <b>${fmt(nx)}</b>${imVerbot(nx) ? ' <span class="pill red">Besamungsverbot</span>' : ''}`;
+  return `${t}<br>Nächste Brunst ca. <b>${fmt(nx)}</b>${zy !== 21 ? ` (Zyklus ${zy} T.)` : ''}${imVerbot(nx) ? ' <span class="pill red">Besamungsverbot</span>' : ''}`;
 }
 const dokTxt = e => { const n = (e.dokIds || []).length; return n ? `${n} ${n === 1 ? 'Bild' : 'Bilder'}` : ''; };
 function evLabel(e) {
@@ -1968,9 +1984,9 @@ function anaKamera() {
   const erwartet = t => {
     const cal = evOf(t.id, 'abkalbung').filter(e => e.datum <= today()).pop();
     const bes = evOf(t.id, 'besamung').filter(e => !cal || e.datum > cal.datum).pop();
-    const br = evOf(t.id, 'brunst').filter(e => (!cal || e.datum > cal.datum) && (!bes || e.datum > bes.datum)).pop();
-    const out = new Set(); if (bes) { out.add(addDays(bes.datum, 21)); return out; }
-    if (br) for (let x = addDays(br.datum, 21); x <= d1; x = addDays(x, 21)) if (x >= d0) out.add(x);
+    const br = brunstBasis(t.id, cal), zy = br ? zyklusTage(t.id, br.datum) : 21;
+    const out = new Set(); if (bes) out.add(addDays(bes.datum, 21)); if (bes && !bes.leer) return out;
+    if (br) for (let x = addDays(br.datum, zy); x <= d1; x = addDays(x, zy)) if (x >= d0) out.add(x);
     return out;
   };
   const cell = (d, inner, cls = '', tip = '') => `<span class="tl-c ${cls}${d === today() ? ' heute' : ''}${pd(d).getDay() === 1 ? ' mo' : ''}"${tip ? ` data-tip="${esc(tip)}"` : ''}>${inner}</span>`;
@@ -1998,7 +2014,7 @@ function anaKamera() {
   return `<div class="stats"><div class="stats-row four"><span class="stats-h">${N} Tage</span><span class="stat"><b>${M.filter(imFenster).length}</b><span>Meldungen</span></span><span class="stat"><b>${offen.length}</b><span>offen</span></span><span class="stat"><b>${new Set(M.filter(m => imFenster(m) && m.tierId).map(m => m.tierId)).size}</b><span>Tiere</span></span><span class="stat"><b>${M.filter(m => imFenster(m) && m.status === 'verworfen').length}</b><span>verworfen</span></span></div></div>
   <div class="toolbar"><div class="seg mini">${[[21, '3 Wo.'], [42, '6 Wo.'], [90, '3 Mt.']].map(([v, l]) => `<button type="button" class="${N === v ? 'on' : ''}" data-act="ktage" data-v="${v}">${l}</button>`).join('')}</div>${offen.length ? `<button class="btn pri" data-act="meldung" data-id="${naechsteOffene().id}">Offene zuordnen (${offen.length})</button>` : ''}</div>
   <div class="card tl"><div class="tl-in">${kopf}${zOff}${zeilen || '<div class="empty">Keine weiblichen Tiere erfasst.</div>'}</div></div>
-  <div class="legend"><span><i class="tl-m">2</i>Meldungen zugeordnet</span><span><i class="tl-x"></i>Brunst manuell</span><span><i class="tl-b">B</i>Besamung</span><span><i class="tl-e"></i>erwartete Brunst (21 T.)</span><span><i class="tl-o">1</i>offen</span></div>
+  <div class="legend"><span><i class="tl-m">2</i>Meldungen zugeordnet</span><span><i class="tl-x"></i>Brunst manuell</span><span><i class="tl-b">B</i>Besamung</span><span><i class="tl-e"></i>erwartete Brunst</span><span><i class="tl-o">1</i>offen</span></div>
   <div class="seg" id="kliste" style="margin:14px 0 8px">${[['offen', 'Offen'], ['brunst', 'Zugeordnet'], ['verworfen', 'Verworfen'], ['alle', 'Alle']].map(([v, l]) => `<button type="button" class="${!sel && f === v ? 'on' : ''}" data-act="kfilter" data-v="${v}">${l} (${nach[v]})</button>`).join('')}</div>
   ${sel ? `<div class="chips" style="margin:0 0 8px"><button type="button" class="chip on" data-act="kday" data-d="">${esc(selT)} · ${fmt(sel.d)} (${liste.length}) ✕</button></div>` : ''}
   <div class="list">${liste.length ? liste.map(zeile).join('') : '<div class="empty">Keine Meldungen.</div>'}</div>`;
