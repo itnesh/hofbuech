@@ -42,9 +42,9 @@ for (const t of tiere.filter(aktiv)) {
       if (addDays(bes.datum, +set.tragzeit + 10) === today) { msgs.push(`${name(t)}: 10 Tage über Termin, Tierarzt beiziehen`); ziel = './#/start'; }
       if (da('euter') && addDays(st.euter.z.slice(0, 10), w * 7) === today) { msgs.push(`${name(t)}: ${w} Wochen seit Aufeutern, Tierarzt beiziehen`); ziel = './#/start'; }
     }
-    // Trächtigkeitskontrolle: Tag 28, nach "unsicher" 14 Tage später
+    // Trächtigkeitskontrolle: Tag 38 (vor der zweiten Brunst an Tag 42, wie TK_TAG in app.js), nach "unsicher" 14 Tage später
     const alt = ((chk.find(c => c.id === bes.id) || {}).schritte || {}).us, tk = evOf(t.id, 'tkontrolle').filter(e => e.datum > bes.datum).pop() || (alt && { datum: (alt.z || '').slice(0, 10), resultat: alt.skip ? 'skip' : alt.w });
-    const faellig = !tk ? addDays(bes.datum, 28) : tk.resultat === 'unsicher' ? addDays(tk.datum, 14) : null;
+    const faellig = !tk ? addDays(bes.datum, 38) : tk.resultat === 'unsicher' ? addDays(tk.datum, 14) : null;
     if (faellig === today) { msgs.push(`Trächtigkeitskontrolle fällig: ${name(t)}`); ziel = './#/start'; }
   } else {
     const br = [...evOf(t.id, 'brunst'), ...evOf(t.id, 'brunstkontrolle').filter(e => e.resultat === 'bruenstig')].sort((a, b) => a.datum < b.datum ? -1 : 1).filter(e => !cal || e.datum > cal.datum).pop();

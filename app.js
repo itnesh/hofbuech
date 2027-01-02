@@ -1,5 +1,5 @@
 // hofbuech - Hof-App (PWA). Daten lokal oder in Firestore (hoefe/{schluessel}/...).
-const VERSION = '1.53.2';
+const VERSION = '1.53.3';
 const DSK = () => window.matchMedia('(min-width:1100px)').matches; // Browser-Layout (Laptop/Monitor), Smartphone unverändert
 
 /* ---------- Helfer ---------- */
@@ -774,10 +774,12 @@ function vLaktation(t) {
 // Warnungen (ckRegeln) erscheinen nur in der App: Band auf der Startseite und in der Checkliste
 // Richtwerte: Swissmilk / UFA-Revue 9/2019 (Phasen, Vitalität Kalb, Nachgeburt ca. 8 h, 1 h ohne Fortschritt = Tierarzt), Mutterkuh Schweiz (4 l Kolostrum in 6-12 h)
 const CK_PH = [['t', 'Trächtigkeit'], ['v', 'Vorbereitung'], ['g', 'Geburt'], ['k', 'Kalb'], ['m', 'Kuh']];
+// Trächtigkeitskontrolle: 4 Tage vor der zweiten erwarteten Brunst (2 x 21 Tage), damit eine leere Kuh dann gleich wieder besamt werden kann. Gleicher Wert in scripts/push.mjs
+const TK_TAG = 38;
 const CK = [
   { k: 'bes', p: 't', l: 'Besamung', auto: true },
   { k: 'brunstk', p: 't', l: 'Brunstkontrolle', bT: 21, h: 'Tag 21: zeigt sie wieder Brunst?', o: BK_RES },
-  { k: 'us', p: 't', l: 'Trächtigkeitskontrolle', bT: 28, h: 'Ultraschall durch Tierarzt, ab Tag 28', o: TK_RES },
+  { k: 'us', p: 't', l: 'Trächtigkeitskontrolle', bT: TK_TAG, h: `Ultraschall durch Tierarzt an Tag ${TK_TAG}, vor der zweiten Brunst (Tag 42)`, o: TK_RES },
   { k: 'platz', p: 'v', l: 'Abkalbeplatz bereit', vT: -7, h: 'Sauber eingestreut, Stricke, Handschuhe, Jod' },
   { k: 'euter', p: 'v', l: 'Aufeutern', vT: -21, h: 'Beginnt 2-3 Wochen vorher' },
   { k: 'becken', p: 'v', l: 'Becken eingefallen', vT: -7, h: 'Beide Bänder ganz locker: steht kurz bevor' },
@@ -831,8 +833,8 @@ function ckSoll(i, x) {
   if (x.nT) return { d: addDays(g.z.slice(0, 10), x.nT) };
   const ms = zMs(g.z); return x.nM ? (ms ? { ms: ms + x.nM * 60e3 } : { d: g.z.slice(0, 10) }) : null;
 }
-// Trächtigkeitskontrolle fällig: Tag 28, nach "unsicher" 14 Tage später, sonst null
-function tkFaellig(i) { const u = i.s.us; return !u ? addDays(i.bes.datum, 28) : u.w === 'unsicher' ? addDays(u.z.slice(0, 10), 14) : null; }
+// Trächtigkeitskontrolle fällig: TK_TAG, nach "unsicher" 14 Tage später, sonst null
+function tkFaellig(i) { const u = i.s.us; return !u ? addDays(i.bes.datum, TK_TAG) : u.w === 'unsicher' ? addDays(u.z.slice(0, 10), 14) : null; }
 // Alarmregeln: nur Regeln, deren Voraussetzung erfüllt und deren Schritt noch offen ist
 function ckRegeln(i) {
   const R = [], s = i.s, n = i.t.name || i.t.ohrmarke || '?', off = k => !s[k];
@@ -840,7 +842,7 @@ function ckRegeln(i) {
   const add = (id, um, titel, text, rot) => { if (um) R.push({ id, um, titel: `${n}: ${titel}`, text, rot }); };
   if (ckFertig(i)) return R;
   if (off('gekalbert')) {
-    if (tkFaellig(i)) add('us', um7(tkFaellig(i)), 'Trächtigkeitskontrolle fällig', 'Ultraschall durch Tierarzt ist ab heute möglich (Tag 28).');
+    if (tkFaellig(i)) add('us', um7(tkFaellig(i)), 'Trächtigkeitskontrolle fällig', s.us ? 'Nachkontrolle nach "unsicher".' : `Ultraschall durch Tierarzt vor der zweiten Brunst am ${fmt(addDays(i.bes.datum, 42))}. Ist sie leer, kann sie dann wieder besamt werden.`);
     if (off('platz')) add('platz', um7(addDays(i.termin, -7)), 'Abkalbung in 7 Tagen', 'Abkalbeplatz vorbereiten, Euter und Becken beobachten.');
     const b = ms('blase'), te = ms('teile'), ab = ms('absondern'), hz = ms('hilfe');
     // zu lange ohne Fortschritt: verschwindet, sobald "Geburtshilfe / Tierarzt" nach der Meldung erfasst ist
@@ -2062,7 +2064,7 @@ function vSettings() {
   <button class="btn pri block" type="submit" style="margin-top:6px">Einstellungen speichern</button>
   </form>
   <div class="form" style="gap:8px;margin-top:8px">
-  ${grp('push', 'Benachrichtigungen', localStorage.getItem('hb-push') ? 'auf diesem Gerät aktiv' : 'aus', `<p class="small muted" style="margin:0">Täglich am Morgen eine Push-Nachricht mit den Terminen: Abkalbung (7 Tage, 1 Tag vorher, am Tag, 10 Tage darüber), Brunst, Brunstkontrolle (2 Tage vorher und an Tag 21), Trächtigkeitskontrolle (Tag 28), Absetzfrist, Labiola-Pendenzen und Schnitttermine, Alp. Spirale: Injektion und Entfernen am Vorabend und am Morgen, Besamung am Tag selbst. iPhone: nur über das Homescreen-Icon.</p><button class="btn ${localStorage.getItem('hb-push') ? '' : 'pri'}" data-act="push">${localStorage.getItem('hb-push') ? 'Push erneuern' : 'Push auf diesem Gerät aktivieren'}</button>`)}
+  ${grp('push', 'Benachrichtigungen', localStorage.getItem('hb-push') ? 'auf diesem Gerät aktiv' : 'aus', `<p class="small muted" style="margin:0">Täglich am Morgen eine Push-Nachricht mit den Terminen: Abkalbung (7 Tage, 1 Tag vorher, am Tag, 10 Tage darüber), Brunst, Brunstkontrolle (2 Tage vorher und an Tag 21), Trächtigkeitskontrolle (Tag ${TK_TAG}), Absetzfrist, Labiola-Pendenzen und Schnitttermine, Alp. Spirale: Injektion und Entfernen am Vorabend und am Morgen, Besamung am Tag selbst. iPhone: nur über das Homescreen-Icon.</p><button class="btn ${localStorage.getItem('hb-push') ? '' : 'pri'}" data-act="push">${localStorage.getItem('hb-push') ? 'Push erneuern' : 'Push auf diesem Gerät aktivieren'}</button>`)}
   ${grp('daten', 'Daten & Konto', mode === 'firebase' && USER ? USER.email : 'nur dieses Gerät', `<p class="small muted" style="margin:0">Speicherort: <b>${mode === 'firebase' ? 'Firebase (synchronisiert)' : 'nur dieses Gerät'}</b> · Version ${VERSION}</p><div class="btns"><button class="btn" data-act="backup">Backup herunterladen</button><label class="btn">Datei einlesen (Backup/Import)<input type="file" accept="application/json" data-act="restore" class="hidden"></label><label class="btn">Behandlungen-Import (Excel)<input type="file" accept=".xlsx,.xls,.csv" data-act="behimport" class="hidden"></label><label class="btn">TVD-Import (Excel)<input type="file" accept=".xlsx,.xls,.csv" data-act="tvdimport" class="hidden"></label>${mode === 'firebase' ? '<button class="btn" data-act="logout">Abmelden</button>' : ''}</div>`)}
   </div>`;
 }
@@ -2127,7 +2129,7 @@ const FORMS = {
     { k: 'datum', l: 'Datum', t: 'date' },
     { k: 'resultat', l: 'Resultat Tierarzt', t: 'seg', o: TK_RES, def: 'tragend' },
     { k: 'notiz', l: 'Notiz', t: 'textarea' }],
-    calc: v => { if (!v.tierId || !v.datum) return ''; const b = besOf(v.tierId).filter(e => e.datum < v.datum).pop(); return b ? `Tag <b>${diff(b.datum, v.datum)}</b> nach der Besamung vom ${fmt(b.datum)}${diff(b.datum, v.datum) < 28 ? '. Ultraschall ist erst ab Tag 28 vorgesehen.' : ''}${v.resultat === 'leer' ? '. Status wird "Unbesamt".' : ''}` : 'Keine Besamung vor diesem Datum erfasst.'; },
+    calc: v => { if (!v.tierId || !v.datum) return ''; const b = besOf(v.tierId).filter(e => e.datum < v.datum).pop(); return b ? `Tag <b>${diff(b.datum, v.datum)}</b> nach der Besamung vom ${fmt(b.datum)}${diff(b.datum, v.datum) < 28 ? '. Ultraschall ist erst ab Tag 28 möglich.' : ''}${v.resultat === 'leer' ? '. Status wird "Unbesamt".' : ''}` : 'Keine Besamung vor diesem Datum erfasst.'; },
     saveEdit: true,
     save(v, rec) { ckEv({ ...(rec || {}), ...v, typ: 'tkontrolle' }); [...new Set([v.tierId, rec && rec.tierId])].filter(Boolean).forEach(ckLeerNeu); } },
   brunstkontrolle: { t: 'Brunstkontrolle', coll: 'ereignisse', fields: [
